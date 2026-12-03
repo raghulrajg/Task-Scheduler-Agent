@@ -1,0 +1,49 @@
+{
+  "robots": [
+    {
+      "id": "robot_01",
+      "name": "MobileManipulator_1",
+      "type": "mobile_manipulator",
+      "status": "idle",
+      "zones": [
+        "*"
+      ],
+      "subsystems": {
+        "amr": {
+          "topic": "amr",
+          "capabilities": [
+            "navigate",
+            "transport"
+          ]
+        },
+        "arm": {
+          "topic": "arm",
+          "capabilities": [
+            "pick",
+            "place"
+          ],
+          "manipulator": true,
+          "dof": 6
+        }
+      }
+    },
+    {
+      "id": "qc_01",
+      "name": "QualityScanner_1",
+      "type": "vision_station",
+      "status": "idle",
+      "zones": [
+        "quality_station"
+      ],
+      "subsystems": {
+        "scanner": {
+          "topic": "scanner",
+          "capabilities": [
+            "quality_check"
+          ]
+        }
+      }
+    }
+  ],
+  "_comment": "DIGITAL TWIN fleet: the robots that exist in the real cell (robot_01 = ONIX + Dobot Nova 2, qc_01 = Opta conveyor + SC3000 camera)."
+}

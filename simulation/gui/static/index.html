@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet Digital Twin</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">◇</span>
+    <div>
+      <h1>Fleet Digital Twin</h1>
+      <div class="sub" id="describe">connecting…</div>
+    </div>
+  </div>
+  <div class="badges">
+    <span class="badge" id="modeBadge">…</span>
+    <span class="badge" id="orchBadge">…</span>
+    <span class="badge" id="llmBadge">LLM …</span>
+    <span class="badge" id="brokerBadge">broker …</span>
+  </div>
+</header>
+
+<main class="grid">
+  <!-- ============ plant ============ -->
+  <section class="card plant">
+    <div class="card-head">
+      <h2>Plant</h2>
+      <div class="legend">
+        <span><i class="dot good"></i>OK</span><span><i class="dot bad"></i>NG</span>
+        <span><i class="dot unk"></i>not inspected</span>
+        <label class="chk"><input type="checkbox" id="showTruth" checked> show true quality</label>
+      </div>
+    </div>
+    <svg id="map" role="img" aria-label="Plant floor view"></svg>
+    <div class="plant-foot">
+      <div id="amrLine" class="mono">AMR —</div>
+      <div id="armLine" class="mono">Arm —</div>
+    </div>
+  </section>
+
+  <!-- ============ operator ============ -->
+  <section class="card operator">
+    <div class="card-head"><h2>Operator</h2><span class="hint" id="controlHint"></span></div>
+    <label class="lbl" for="prompt">Tell the fleet what to do (local Llama via the reasoning agent)</label>
+    <textarea id="prompt" rows="2" placeholder="take ABCD from manufacturing 1, check its quality, good parts to packaging, bad parts to waste"></textarea>
+    <div class="row">
+      <button id="sendPrompt" class="primary">Send to LLM</button>
+      <span class="hint" id="promptHint"></span>
+    </div>
+    <div id="feedback" class="feedback"></div>
+    <details class="quick" open>
+      <summary>Structured job (no LLM)</summary>
+      <div class="form">
+        <label>Product <input id="jProduct" value="ABCD"></label>
+        <label>Source <select id="jSource"></select></label>
+        <label>QC <select id="jQc"></select></label>
+        <label>Good → <select id="jOk"></select></label>
+        <label>Bad → <select id="jNg"></select></label>
+        <label>Count <input id="jCount" type="number" min="1" max="50" value="1"></label>
+      </div>
+      <button id="sendJob">Submit job</button>
+    </details>
+  </section>
+
+  <!-- ============ KPIs ============ -->
+  <section class="card kpis" id="kpis"></section>
+
+  <!-- ============ robots ============ -->
+  <section class="card robots">
+    <div class="card-head"><h2>Robots</h2><span class="hint" id="schedAge"></span></div>
+    <div id="robots"></div>
+  </section>
+
+  <!-- ============ conveyor + arm ============ -->
+  <section class="card station">
+    <div class="card-head"><h2>QC conveyor <span class="hint">Opta + SC3000</span></h2><span id="optaState" class="pill">—</span></div>
+    <svg id="belt" viewBox="0 0 600 120" role="img" aria-label="Conveyor"></svg>
+    <div id="optaLine" class="mono small"></div>
+    <div class="card-head"><h2>Arm <span class="hint">Dobot Nova 2, side view (schematic)</span></h2><span id="armMode" class="pill">—</span></div>
+    <svg id="armView" viewBox="0 0 600 190" role="img" aria-label="Arm side view"></svg>
+  </section>
+
+  <!-- ============ jobs ============ -->
+  <section class="card jobs">
+    <div class="card-head"><h2>Jobs</h2><span class="hint" id="pending"></span></div>
+    <div class="table-wrap"><table id="jobs"><thead><tr><th>Task</th><th>Product</th><th>State</th><th>Now</th><th>Branch</th><th></th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- ============ faults ============ -->
+  <section class="card faults" id="faultCard">
+    <div class="card-head"><h2>Fault injection &amp; plant controls</h2><span class="hint">digital twin only</span></div>
+    <div class="fault-groups">
+      <div><h3>ONIX base</h3>
+        <button data-toggle="amr_estop">E-stop</button>
+        <button data-toggle="amr_block">Block path</button>
+        <button data-twin='{"cmd":"amr_localization","value":40}'>Lose localization</button>
+        <button data-twin='{"cmd":"amr_localization","value":95}'>Relocalize</button>
+        <button data-twin='{"cmd":"amr_battery","value":15}'>Battery 15%</button>
+        <button data-twin='{"cmd":"amr_battery","value":100}'>Battery 100%</button>
+      </div>
+      <div><h3>Dobot arm</h3>
+        <button data-toggle="arm_alarm">Alarm</button>
+        <button data-twin='{"cmd":"arm_fail_next"}'>Fail next grasp</button>
+        <button data-twin='{"cmd":"arm_home"}'>Jog to travel pose</button>
+        <button data-twin='{"cmd":"clear_part","where":"gripper"}'>Remove part from gripper</button>
+      </div>
+      <div><h3>Conveyor / camera</h3>
+        <button data-toggle="belt_jam">Jam belt</button>
+        <button data-toggle="camera_offline">Camera offline</button>
+        <button data-twin='{"cmd":"camera_force","verdict":"OK"}'>Next = OK</button>
+        <button data-twin='{"cmd":"camera_force","verdict":"NG"}'>Next = NG</button>
+        <button data-twin='{"cmd":"camera_force","verdict":"invalid"}'>Next = garbage</button>
+        <button data-twin='{"cmd":"opta_reset"}'>Opta RESET</button>
+        <button data-twin='{"cmd":"clear_part","where":"belt"}'>Clear belt</button>
+      </div>
+      <div><h3>Model</h3>
+        <label class="slider">Defect rate <input type="range" id="defect" min="0" max="1" step="0.05"><output id="defectOut"></output></label>
+        <label class="slider">Camera miss rate <input type="range" id="miss" min="0" max="1" step="0.05"><output id="missOut"></output></label>
+        <label class="slider">Speed <input type="range" id="speed" min="0.5" max="5" step="0.5"><output id="speedOut"></output></label>
+        <button data-twin='{"cmd":"reset_stats"}'>Reset counters</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ log ============ -->
+  <section class="card log">
+    <div class="card-head"><h2>Event log</h2>
+      <div class="filters">
+        <label class="chk"><input type="checkbox" data-f="sched" checked>scheduler</label>
+        <label class="chk"><input type="checkbox" data-f="plant" checked>plant</label>
+        <label class="chk"><input type="checkbox" data-f="robot" checked>robots</label>
+        <label class="chk"><input type="checkbox" data-f="hmi" checked>HMI/LLM</label>
+      </div>
+    </div>
+    <ol id="log"></ol>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

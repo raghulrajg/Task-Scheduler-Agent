@@ -1,0 +1,67 @@
+{
+  "_comment": "Digital twin layout: everything the twin needs to know about the plant that is NOT already in stations.json / site.json / the agent configs. Coordinates are in the AMR map frame (metres, radians), the same frame as stations.json. Edit this to match the real cell; the GUI draws it as-is.",
+
+  "floor": {"xmin": -6.0, "xmax": 1.6, "ymin": -3.0, "ymax": 3.0, "grid_m": 0.5},
+
+  "amr": {
+    "robot_id": "robot_01",
+    "start": [0.6, 0.0, 3.1416],
+    "speed_mps": 0.5,
+    "turn_speed_rps": 1.0,
+    "footprint_m": [0.85, 0.75],
+    "battery_start": 92.0,
+    "battery_drain_per_m": 0.15,
+    "battery_idle_drain_per_min": 0.05,
+    "charge_location": "rest_position",
+    "charge_per_min": 6.0
+  },
+
+  "arm": {
+    "_comment": "Dobot Nova 2 on the ONIX base. A project only succeeds when the base is within reach_tolerance_m of the location it is for; link lengths (m) are used only to draw the side view.",
+    "robot_id": "robot_01",
+    "model": "Dobot Nova 2",
+    "travel_joints": [0, -30, 120, 0, 90, 0],
+    "work_joints": {"pick": [0, 35, 75, 0, 70, 0], "place": [0, 30, 85, 0, 65, 0]},
+    "project_time_s": 6.0,
+    "reach_tolerance_m": 0.25,
+    "exit_wait_s": 20.0,
+    "links_m": {"d1": 0.2234, "a2": 0.280, "a3": 0.225, "d5": 0.120, "d6": 0.088}
+  },
+
+  "conveyor": {
+    "_comment": "Opta-controlled belt of qc_01. entry = S1 (robot places here), camera = S2, exit = S3 (robot picks here). Timings follow the deploy sketch (START_DELAY_MS, SETTLE_MS, travel and result timeouts).",
+    "station": "qc_01",
+    "location": "quality_station",
+    "result_topic": "autonomous/product/Transformation",
+    "entry_xy": [-4.55, 0.55],
+    "exit_xy": [-4.55, -0.55],
+    "camera_at": 0.55,
+    "length_m": 1.10,
+    "speed_mps": 0.15,
+    "start_delay_s": 0.5,
+    "settle_s": 0.4,
+    "camera_time_s": 0.8,
+    "result_timeout_s": 10.0,
+    "travel_timeout_s": 15.0,
+    "exit_clear_s": 0.5,
+    "trigger_mode": "tcp",
+    "add_age_ms": false
+  },
+
+  "camera": {
+    "_comment": "Hikrobot SC3000 model. defect_rate = share of parts that are really bad; miss_rate = share of bad parts the camera passes; false_reject_rate = share of good parts it rejects; invalid_rate = share of messages that are not x;y;theta;result.",
+    "defect_rate": 0.2,
+    "miss_rate": 0.0,
+    "false_reject_rate": 0.0,
+    "invalid_rate": 0.0
+  },
+
+  "sources": {
+    "manufacturing_1": {"product": "ABCD", "stock": null}
+  },
+
+  "bins": {
+    "package_area": {"label": "Packaging", "kind": "good"},
+    "waste_area":   {"label": "Reject bin", "kind": "bad"}
+  }
+}

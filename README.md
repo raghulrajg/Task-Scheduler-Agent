@@ -38,6 +38,10 @@ the Dobot pick) start.
 > arm and base must be enforced by the robot controllers and wired safety I/O.
 > See [docs/COMMISSIONING.md](docs/COMMISSIONING.md).
 
+> **Simulation and digital twin:** `cd simulation && docker compose up -d --build` runs every agent,
+> a local Llama model, a digital twin of the cell and a web GUI on one machine. See
+> [simulation/README.md](simulation/README.md).
+
 ## Contents
 1. [Three ways to run](#1-three-ways-to-run)
 2. [Install](#2-install-once-per-machine)
