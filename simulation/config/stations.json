@@ -1,0 +1,62 @@
+{
+  "_comment": "DIGITAL TWIN copy of stations.json. LM1/LM2 and manufacturing_1/quality_station are the real map poses; package_area, waste_area and rest_position are TWIN PLACEHOLDERS (not yet taught on the real robot) -- teach them on the robot, then copy the real values here.",
+  "map": {
+    "name": "Map 17:3 September 10",
+    "source": "amr_tools/maps/live_map.json",
+    "pulled_at": "2026-10-11T06:57:59",
+    "frame": "AMR map frame: x, y in metres; theta in radians, counter-clockwise, 0 = +x axis"
+  },
+  "defaults": {
+    "xy_tolerance_m": 0.1,
+    "yaw_tolerance_deg": 5.0
+  },
+  "stations": {
+    "LM1": {
+      "class": "LocationMark",
+      "x": -1.1577,
+      "y": 0.0483,
+      "theta": 0.0
+    },
+    "LM2": {
+      "class": "LocationMark",
+      "x": -3.8201,
+      "y": 0.0108,
+      "theta": 0.0
+    }
+  },
+  "locations": {
+    "manufacturing_1": {
+      "station": "LM1",
+      "x": -1.1577,
+      "y": 0.0483,
+      "theta": 0.0
+    },
+    "quality_station": {
+      "station": "LM2",
+      "x": -3.8201,
+      "y": 0.0108,
+      "theta": 0.0
+    },
+    "package_area": {
+      "station": null,
+      "x": -2.4,
+      "y": 1.9,
+      "theta": 1.5708,
+      "twin_placeholder": true
+    },
+    "waste_area": {
+      "station": null,
+      "x": -2.4,
+      "y": -1.9,
+      "theta": -1.5708,
+      "twin_placeholder": true
+    },
+    "rest_position": {
+      "station": null,
+      "x": 0.6,
+      "y": 0.0,
+      "theta": 3.1416,
+      "twin_placeholder": true
+    }
+  }
+}

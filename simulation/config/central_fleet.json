@@ -1,0 +1,62 @@
+{
+  "locations": [
+    "manufacturing_1",
+    "quality_station",
+    "package_area",
+    "waste_area",
+    "rest_position"
+  ],
+  "defaults": {
+    "source": "manufacturing_1",
+    "quality_check": "quality_station",
+    "success_dest": "package_area",
+    "fail_dest": "waste_area"
+  },
+  "robots": [
+    {
+      "id": "robot_01",
+      "name": "MobileManipulator_1",
+      "type": "mobile_manipulator",
+      "status": "idle",
+      "zones": [
+        "*"
+      ],
+      "subsystems": {
+        "amr": {
+          "topic": "amr",
+          "capabilities": [
+            "navigate",
+            "transport"
+          ]
+        },
+        "arm": {
+          "topic": "arm",
+          "capabilities": [
+            "pick",
+            "place"
+          ],
+          "manipulator": true,
+          "dof": 6
+        }
+      }
+    },
+    {
+      "id": "qc_01",
+      "name": "QualityScanner_1",
+      "type": "vision_station",
+      "status": "idle",
+      "zones": [
+        "quality_station"
+      ],
+      "subsystems": {
+        "scanner": {
+          "topic": "scanner",
+          "capabilities": [
+            "quality_check"
+          ]
+        }
+      }
+    }
+  ],
+  "_comment": "DIGITAL TWIN fleet for the Central Reasoning Agent: only the robots that exist in the cell (robot_01, qc_01)."
+}

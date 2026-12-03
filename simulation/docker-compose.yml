@@ -1,0 +1,191 @@
+# Fleet simulation + digital twin: every agent of the cell, the local Llama
+# model and a web GUI, on one machine.
+#
+#   cd simulation && cp .env.example .env && docker compose up -d --build
+#   open http://localhost:8080
+#
+# See simulation/README.md. Everything runs in TEST mode (topics under "sim/"),
+# so it can never command the real robots even if pointed at the real broker.
+
+name: fleet-twin
+
+x-fleet: &fleet
+  build:
+    context: ..
+    dockerfile: simulation/Dockerfile
+  image: fleet-twin:${FLEET_TAG:-latest}
+  restart: unless-stopped
+  environment: &fleet-env
+    RUN_MODE: test
+    MQTT_BROKER_HOST: broker
+    MQTT_BROKER_PORT: "1883"
+    MQTT_USERNAME: ${MQTT_USERNAME:-}
+    MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+    ROBOT_METADATA_PATH: simulation/config/robots_metadata.json
+    SITE_CONFIG_PATH: site.json
+    TWIN_HOST: twin
+    TWIN_STATIONS_FILE: simulation/config/stations.json
+    OLLAMA_HOST: ${LLM_HOST:-ollama}
+    OLLAMA_PORT: "11434"
+    OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3:8b}
+    OLLAMA_TIMEOUT_S: ${OLLAMA_TIMEOUT_S:-120}
+    REQUIRE_CONFIRMATION: ${REQUIRE_CONFIRMATION:-1}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  depends_on:
+    broker:
+      condition: service_healthy
+
+services:
+  # ------------------------------------------------------------------ infrastructure
+  broker:
+    image: eclipse-mosquitto:2.0.20
+    restart: unless-stopped
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+      - "${MQTT_WS_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-t", "$$SYS/broker/version", "-C", "1", "-W", "3"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.12.6}
+    restart: unless-stopped
+    profiles: ["llm"]
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  ollama-pull:                       # one-shot: downloads the model on first start
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.12.6}
+    profiles: ["llm"]
+    restart: "no"
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["sh", "-c", "ollama pull ${OLLAMA_MODEL:-llama3:8b} && ollama pull ${CENTRAL_OLLAMA_MODEL:-llama3:8b}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  mock-llm:                          # offline stand-in for Ollama (rules, not a model): CI / no-download machines
+    <<: *fleet
+    profiles: ["mock-llm"]
+    command: ["python3", "-m", "simulation.tools.mock_ollama", "--model", "${OLLAMA_MODEL:-llama3:8b}"]
+
+  # ------------------------------------------------------------------ the plant (digital twin)
+  twin:
+    <<: *fleet
+    command: ["python3", "-m", "simulation.twin.engine", "--speed", "${TWIN_SPEED:-1}"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 29999), 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ------------------------------------------------------------------ robot agents (the REAL agent code, real drivers)
+  agent-amr:                         # ONIX base: onix driver -> twin's ONIX API
+    <<: *fleet
+    command: ["python3", "robot_agent.py", "--config", "simulation/config/agents/robot_01_amr.json"]
+    depends_on: &needs-twin
+      broker: {condition: service_healthy}
+      twin: {condition: service_healthy}
+
+  agent-arm:                         # Dobot Nova 2: dobot driver -> twin's dashboard port 29999
+    <<: *fleet
+    command: ["python3", "robot_agent.py", "--config", "simulation/config/agents/robot_01_arm.json"]
+    depends_on: *needs-twin
+
+  agent-qc:                          # conveyor QC: conveyor_inspection driver <- twin's Opta verdicts
+    <<: *fleet
+    command: ["python3", "robot_agent.py", "--config", "simulation/config/agents/qc_01_conveyor.json"]
+    depends_on: *needs-twin
+
+  # ------------------------------------------------------------------ orchestrator A: Task Scheduler + reasoning agent (profile "planner")
+  scheduler:
+    <<: *fleet
+    profiles: ["planner"]
+    command: ["python3", "scheduler_service.py"]
+    environment:
+      <<: *fleet-env
+      SCHEDULER_STATE_PATH: /app/state/test_scheduler_state.json
+    volumes:
+      - scheduler-state:/app/state
+
+  reasoning:                         # natural language -> local Llama -> validated job
+    <<: *fleet
+    profiles: ["planner"]
+    command: ["python3", "reasoning_agent.py"]
+
+  # ------------------------------------------------------------------ orchestrator B: Central Reasoning Agent (profile "central")
+  central:
+    profiles: ["central"]
+    build:
+      context: ${CENTRAL_AGENT_DIR:-../../central-reasoning-agent}
+      dockerfile_inline: |
+        FROM python:3.12-slim
+        ENV PYTHONUNBUFFERED=1
+        WORKDIR /app
+        COPY requirements.txt .
+        RUN pip install --no-cache-dir paho-mqtt python-dotenv
+        COPY . .
+        CMD ["python3", "-m", "central_agent.service"]
+    image: central-reasoning-agent:${FLEET_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      MQTT_BROKER_HOST: broker
+      MQTT_BROKER_PORT: "1884"       # mount point sim/: root topics land in the twin's namespace
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MQTT_CLIENT_ID: central_reasoning_agent_twin
+      LLM_BACKEND: ${CENTRAL_LLM_BACKEND:-ollama}
+      OLLAMA_HOST: ${LLM_HOST:-ollama}
+      OLLAMA_PORT: "11434"
+      OLLAMA_MODEL: ${CENTRAL_OLLAMA_MODEL:-llama3:8b}
+      KNOWLEDGE_PATH: /data/knowledge.db
+      FLEET_PATH: /twin/central_fleet.json   # only the robots that exist in the twin
+    volumes:
+      - central-knowledge:/data
+      - ./config/central_fleet.json:/twin/central_fleet.json:ro
+    depends_on:
+      broker: {condition: service_healthy}
+
+  # ------------------------------------------------------------------ GUI
+  gui:
+    <<: *fleet
+    command: ["python3", "-m", "simulation.gui.server", "--port", "8080"]
+    environment:
+      <<: *fleet-env
+      GUI_MODE: twin
+      GUI_PASSWORD: ${GUI_PASSWORD:-}
+      ORCHESTRATOR: ${ORCHESTRATOR:-planner}
+    ports:
+      - "${GUI_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ------------------------------------------------------------------ end-to-end check:  docker compose run --rm smoke
+  smoke:
+    <<: *fleet
+    profiles: ["test"]
+    restart: "no"
+    command: ["python3", "-m", "simulation.tools.smoke_test", "--jobs", "${SMOKE_JOBS:-2}"]
+
+volumes:
+  ollama:
+    name: fleet-twin-ollama
+  scheduler-state:
+  central-knowledge:
