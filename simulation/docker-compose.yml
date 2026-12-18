@@ -120,6 +120,18 @@ services:
   twin:
     <<: *fleet
     command: ["python3", "-m", "simulation.twin.engine", "--speed", "${TWIN_SPEED:-1}"]
+    environment:
+      <<: *fleet-env
+      TWIN_SEED: ${TWIN_SEED:-}                       # empty = a new random world each start
+      TWIN_FEEDBACK_PORT: ${TWIN_FEEDBACK_PORT:-30004}  # -1 = no real-time feedback port
+      # counters, bins, stock and AMR/arm pose survive a twin restart (docker compose down -v = a fresh plant)
+      TWIN_STATE_PATH: /app/state/twin_state.json
+      TWIN_STATE_SAVE_S: ${TWIN_STATE_SAVE_S:-5}
+    volumes:
+      - twin-state:/app/state
+    # The emulated device interfaces, reachable from the other containers only (not published):
+    # ONIX HTTP 3000 / WS 4000 / WS 7000, Dobot dashboard 29999, Dobot real-time feedback 30004.
+    expose: ["3000", "4000", "7000", "29999", "30004"]
     healthcheck:
       test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 29999), 2)"]
       interval: 5s
@@ -228,12 +240,36 @@ services:
       timeout: 5s
       retries: 10
 
+  # ------------------------------------------------------------------ flight recorder (read-only: never publishes)
+  recorder:                          # every message of the run -> SQLite; KPIs: simulation/tools/report.py
+    <<: *fleet
+    command: ["python3", "-m", "simulation.recorder.recorder", "--db", "/app/state/fleet.db"]
+    environment:
+      <<: *fleet-env
+      RECORDER_KEEP_DAYS: ${RECORDER_KEEP_DAYS:-7}           # 0 = keep forever
+      RECORDER_MAX_MB: ${RECORDER_MAX_MB:-500}               # 0 = no size limit
+      RECORDER_DOWNSAMPLE: ${RECORDER_DOWNSAMPLE:-twin/state=1}
+    volumes:
+      - recorder-data:/app/state     # a named volume: SQLite's WAL is not safe on a Windows bind mount
+    healthcheck:
+      test: ["CMD", "python3", "-m", "simulation.tools.healthcheck", "sqlite", "/app/state/fleet.db"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
   # ------------------------------------------------------------------ end-to-end check:  docker compose run --rm smoke
   smoke:
     <<: *fleet
     profiles: ["test"]
     restart: "no"
     command: ["python3", "-m", "simulation.tools.smoke_test", "--jobs", "${SMOKE_JOBS:-2}"]
+
+  scenarios:                         # fault/recovery scenarios: docker compose run --rm scenarios [python3 -m simulation.tools.scenarios NAME...]
+    <<: *fleet
+    profiles: ["test"]
+    restart: "no"
+    command: ["python3", "-m", "simulation.tools.scenarios"]
 
 networks:
   default:                           # one private bridge network per stack; services find each other by name
@@ -243,4 +279,6 @@ volumes:
   ollama:
     name: fleet-twin-ollama          # shared by name: the model is downloaded once per machine
   scheduler-state:
+  twin-state:
+  recorder-data:
   central-knowledge:

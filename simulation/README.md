@@ -14,7 +14,7 @@ on the real robots, to rehearse faults, and to demo the system.
 |---|---|---|
 | `broker` | Mosquitto (stands in for the plant's EMQX) | `mosquitto/mosquitto.conf` |
 | `ollama` + `ollama-pull` | Local Llama (`llama3:8b` by default), pulled on first start | profile `llm` |
-| `twin` | **Digital twin** of the cell: emulated ONIX AMR, Dobot Nova 2, Opta conveyor and SC3000 camera, each on its **real interface** | `twin/` |
+| `twin` | **Digital twin** of the cell: emulated ONIX AMR, Dobot Nova 2 (dashboard 29999 and real-time feedback 30004), Opta conveyor and SC3000 camera, each on its **real interface**; optional seeded sim-to-real noise; counters, bins and poses survive a restart | `twin/` |
 | `agent-amr` | `robot_agent.py` + **`onix` driver** → twin's ONIX API (HTTP 3000, WS 4000/7000) | real agent |
 | `agent-arm` | `robot_agent.py` + **`dobot` driver** → twin's dashboard port 29999 | real agent |
 | `agent-qc` | `robot_agent.py` + **`conveyor_inspection` driver** ← twin's Opta verdicts on MQTT | real agent |
@@ -23,7 +23,9 @@ on the real robots, to rehearse faults, and to demo the system.
 | `central` | Central Reasoning Agent (RL + LLM), **instead of** scheduler + reasoning | profile `central` |
 | `gui` | Web GUI on <http://localhost:8080> | `gui/` |
 | `mock-llm` | Rule-based stand-in for Ollama, for offline/CI machines (not a model) | profile `mock-llm` |
+| `recorder` | Flight recorder: every MQTT message of the run into SQLite (read-only, never publishes) | `recorder/` |
 | `smoke` | End-to-end check: `docker compose run --rm smoke` | profile `test` |
+| `scenarios` | Fault and recovery scenarios with ground-truth checks: `docker compose run --rm scenarios` | profile `test` |
 
 The robot agents, scheduler and reasoning agent are the **same code and
 drivers as the deployment**, only pointed at the twin. Only the hardware is
@@ -42,7 +44,7 @@ open http://localhost:8080
 ```
 
 Every long-running service except the optional `central` has a health check (agents: a fresh retained heartbeat; scheduler: a fresh
-`running` status; reasoning: the LLM answers), so `--wait` fails and names
+`running` status; reasoning: the LLM answers; recorder: its database heartbeat), so `--wait` fails and names
 the service that is not up. `docker compose ps` shows the same. The broker, GUI and Ollama ports listen on
 **127.0.0.1 only** by default (the broker is anonymous and the GUI can command the twin); set
 `BROKER_BIND` / `GUI_BIND` / `OLLAMA_BIND=0.0.0.0` in `.env` to open them to the network, then set
@@ -55,7 +57,7 @@ the service that is not up. `docker compose ps` shows the same. The broker, GUI 
 - **Ollama already installed on this computer:** `LLM_HOST=host.docker.internal` and no `llm` profile
   (works on Windows, macOS and Linux; on Linux the host's Ollama must listen beyond 127.0.0.1).
 - **Windows 10/11:** Docker Desktop with the WSL 2 backend. Run the commands in PowerShell or a WSL shell;
-  keep the volumes as they are (named volumes: the state files are not safe on a Windows bind mount).
+  keep the volumes as they are (named volumes: SQLite and the state files are not safe on a Windows bind mount).
 
 ## Use the GUI
 
@@ -70,6 +72,11 @@ the service that is not up. `docker compose ps` shows the same. The broker, GUI 
 - **KPIs:** jobs done/failed, OK/NG, **routed right / misrouted** against the twin's ground truth, cycle time.
 - **Fault injection:** e-stop, blocked path, lost localization, low battery; arm alarm, failed grasp;
   belt jam, camera offline, forced OK / NG / garbage verdicts, Opta RESET; defect rate, camera miss rate, speed.
+- **Links:** every communication link and how fresh it is, judged by the GUI server: broker, scheduler, each
+  agent's heartbeat (age against the site's `heartbeat_timeout_s`), the LLM endpoint, and the twin's emulated
+  device interfaces with their clients (marked **SIM**, so nobody takes them for the real cell). A device
+  link is *ok* while a client is connected or one used it within `heartbeat_timeout_s`, otherwise *idle*: the
+  ONIX driver opens a WebSocket per request, so "0 clients, last connection 1 s ago" is a link in use.
 
 ## Check it end to end
 
@@ -78,7 +85,42 @@ docker compose run --rm smoke                                                   
 docker compose run --rm smoke python3 -m simulation.tools.smoke_test --prompt --jobs 1   # through the LLM
 ```
 It passes only if every part went through QC and ended in the **right bin** by its true quality.
-`pytest tests/test_twin.py` tests the twin itself (no broker needed).
+
+```bash
+docker compose run --rm scenarios                                                  # all 7, ~15 min
+docker compose run --rm scenarios python3 -m simulation.tools.scenarios --list
+docker compose run --rm scenarios python3 -m simulation.tools.scenarios grasp_failure_retry amr_estop_recovery
+```
+Each scenario (`config/scenarios/*.json`) gives the fleet jobs, injects faults at defined moments (a time, or
+the n-th scheduler event of a kind), and checks the twin's ground truth (**no misroute**, **no part in a good
+bin without an OK verdict**: fail-closed QC) plus its own expectations on the run's KPIs; then it restores the
+plant and waits for an idle, healthy fleet. Shipped: baseline, noise within tolerance, grasp failure + retry,
+AMR e-stop (nothing restarts until the operator resets the robot), camera offline and belt jam (QC fails
+closed), and a camera miss that only the twin can see. The agents' timeouts are wall-clock, so scenarios that
+wait for one take as long as on the real cell.
+
+Unit and integration tests: `pytest tests/` (the twin, its feedback port, noise, persistence, the recorder,
+the report, the scenario checks, the GUI links; tests that need a broker use a local mosquitto or `TEST_MQTT_*`).
+
+## Sim-to-real: noise, recording, KPIs
+
+- **Noise** (`config/twin_layout.json` `"noise"`, all 0 = the ideal plant): AMR stop and heading error, AMR
+  speed, arm time and belt speed jitter, a grasp failure probability, camera latency. Seeded
+  (`TWIN_SEED`), so a run is reproducible. Change it at run time with
+  `twin/control {"cmd": "noise", "knobs": {...}, "seed": 7}`. The shipped values are 0, not measurements.
+- **Recording:** the `recorder` keeps every message (twin/state at 1 Hz) on the `recorder-data` volume for
+  `RECORDER_KEEP_DAYS`, at most `RECORDER_MAX_MB`.
+- **KPIs:** `docker compose exec recorder python3 -m simulation.tools.report /app/state/fleet.db`: jobs, success
+  rate, throughput, step times per action (median, p90), accept latency, arrival error, QC verdict wait,
+  retries, heartbeat gaps and dropouts, and (twin) misroutes.
+- **Sim vs real:** record the real cell the same way (the recorder is read-only, so it is safe on the real
+  broker in REAL mode), then `report sim.db --compare real.db` prints the gap per KPI and calibration hints
+  for the twin's parameters. The hints are printed only, never applied: change `twin_layout.json` from
+  measured values.
+- **Twin restarts:** counters, bins, stock, AMR pose and battery, and arm joints survive a twin restart
+  (`twin-state` volume). Parts in flight are counted as `lost_on_restart` and their job fails visibly.
+  A fresh plant: `docker compose down`, then `docker volume rm fleet-twin_twin-state`
+  (`down -v` also deletes the scheduler state, the recording **and the downloaded model**).
 
 ## Digital twin of the real plant (mirror mode)
 
@@ -108,7 +150,7 @@ follows the plant.
 
 The stack is deployment-shaped: one image (`fleet-twin`) for all Python parts, health checks on the
 long-running services, `restart: unless-stopped`, rotated logs, host ports on 127.0.0.1 unless opened,
-persistent volumes for the model, scheduler state and the central agent's
+persistent volumes for the model, scheduler state, twin state, the recording and the central agent's
 knowledge, an optional GUI login (`GUI_PASSWORD`, user `operator`), and no secrets in the repo.
 On a server: clone, `cp simulation/.env.example simulation/.env`, set `GUI_PASSWORD`, `docker compose up -d --build`.
 Put the GUI behind your reverse proxy/TLS if it is reachable beyond the plant network.
@@ -138,12 +180,18 @@ simulation/
 ├── .env.example
 ├── mosquitto/mosquitto.conf    1883 (sim), 1884 (mount point sim/), 9001 (WebSockets)
 ├── config/                     the twin's model of the cell
+├── config/scenarios/*.json     fault and recovery scenarios
 ├── twin/world.py               plant model: parts with true quality, Opta state machine, camera, battery
 ├── twin/dobot.py               Dobot Nova 2 dashboard-port emulator (RunScript projects move parts)
-├── twin/engine.py              twin process: ONIX + Dobot + Opta emulators, twin/state, twin/control
-├── gui/server.py               GUI backend (stdlib HTTP + SSE + MQTT)
+├── twin/feedback.py            Dobot Nova 2 real-time feedback port 30004 (1440-byte packets, 8 ms)
+├── twin/onix.py                the ONIX emulator (tools/onix_simulator.py) + arrival noise + client counts
+├── twin/noise.py               seeded sim-to-real disturbances (default off)
+├── twin/persist.py             what survives a twin restart
+├── twin/engine.py              twin process: ONIX + Dobot + Opta emulators, twin/state, twin/control, twin/links
+├── recorder/recorder.py        flight recorder: MQTT -> SQLite
+├── gui/server.py               GUI backend (stdlib HTTP + SSE + MQTT), links panel
 ├── gui/static/                 GUI (plain HTML/JS/CSS, no build step)
-└── tools/smoke_test.py, tools/mock_ollama.py
+└── tools/                      smoke_test.py, scenarios.py, report.py, healthcheck.py, mock_ollama.py
 ```
 
 ### MQTT topics added by the twin (all under `sim/`)
@@ -151,5 +199,6 @@ simulation/
 |---|---|---|
 | `twin/state` | twin → GUI, 5 Hz | AMR, arm, conveyor, parts, bins, stats |
 | `twin/events` | twin → GUI | what happened in the plant |
-| `twin/info` | twin, retained | layout + stations |
-| `twin/control` | GUI → twin | `{"cmd": "amr_estop", "on": true}`, `belt_jam`, `camera_force`, `speed`, ... (see `engine.py`) |
+| `twin/info` | twin, retained | layout, stations, emulator ports, noise, state file |
+| `twin/links` | twin → GUI, every 2 s | the emulated device interfaces and their clients |
+| `twin/control` | GUI → twin | `{"cmd": "amr_estop", "on": true}`, `belt_jam`, `camera_force`, `speed`, `noise`, ... (see `engine.py`) |

@@ -1,0 +1,7 @@
+{
+  "description": "The belt jams as the first part is placed on it: the Opta faults (S2 timeout), no verdict arrives, QC fails closed, the job fails and the part is not delivered.",
+  "jobs": 1,
+  "faults": [{"when": {"event": "subtask_dispatched", "action": "quality_check", "nth": 1}, "twin": {"cmd": "belt_jam", "on": true}}],
+  "expect": {"jobs.completed": 0, "jobs.failed": 1, "steps.quality_check.done": 0, "twin.delivered": 0},
+  "timeout_s": 480
+}

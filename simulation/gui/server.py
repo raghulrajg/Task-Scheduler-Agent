@@ -15,6 +15,14 @@ Two modes:
 No build step and no extra Python packages: the standard library HTTP server,
 paho-mqtt (already a dependency) and Server-Sent Events to the browser.
 
+Links panel (_gui/links, every 2 s): the state of every communication link,
+judged on THIS server's clock from what it receives: the broker connection,
+each agent's heartbeat and the scheduler's status (age against the site's
+heartbeat_timeout_s), the LLM endpoint (probed every GUI_LLM_PROBE_S, 0 = off)
+and, in twin mode, the twin's emulated device interfaces (twin/links: who is
+connected to the ONIX, Dobot and feedback ports). Simulated links carry a SIM
+badge so nobody mistakes them for the real cell.
+
     RUN_MODE=test python3 -m simulation.gui.server --port 8080
 """
 
@@ -27,11 +35,13 @@ import mimetypes
 import os
 import queue
 import sys
+import re
 import threading
 import time
+import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -55,6 +65,9 @@ GUI_USER = os.environ.get("GUI_USERNAME", "operator")
 GUI_PASSWORD = os.environ.get("GUI_PASSWORD", "")
 SCHEDULER_COMMANDS = ("cancel_task", "reset_robot", "set_maintenance", "status")
 INSTRUCTION_KEYS = ("product", "source", "quality_check", "success_dest", "fail_dest")
+LINKS_PERIOD_S = 2.0
+LLM_PROBE_S = float(os.environ.get("GUI_LLM_PROBE_S", "10"))
+TWIN_LINKS_STALE_S = 10.0
 
 
 def _load(path: str, default=None):
@@ -82,7 +95,7 @@ class Hub:
             (p + "robots/+/+/state", 1), (p + "robots/+/+/status", 1),
             (p + config.FLEET_STATUS_TOPIC, 0), (p + config.EVENT_TOPIC, 1),
             (p + config.HMI_FEEDBACK_TOPIC, 1), (p + config.HMI_PROMPT_TOPIC, 1),
-            (p + "twin/state", 0), (p + "twin/events", 0), (p + "twin/info", 1),
+            (p + "twin/state", 0), (p + "twin/events", 0), (p + "twin/info", 1), (p + "twin/links", 0),
             (p + result_topic, 0), (p + "qc/+/request", 0),
             # Central Reasoning Agent (when it runs instead of the scheduler)
             (p + "cra/reports", 0), (p + "cra/alerts", 0), (p + "cra/decisions", 0),
@@ -113,7 +126,7 @@ class Hub:
             payload = msg.payload.decode("utf-8", "replace")
         item = {"t": topic, "p": payload, "ts": time.time(), "retained": bool(msg.retain)}
         with self.lock:
-            if topic.endswith("/state") or topic in (config.FLEET_STATUS_TOPIC, "twin/info", "twin/state"):
+            if topic.endswith("/state") or topic in (config.FLEET_STATUS_TOPIC, "twin/info", "twin/state", "twin/links"):
                 self.latest[topic] = item
             elif not msg.retain or topic.endswith("/status"):
                 self.log.append(item)
@@ -147,6 +160,121 @@ class Hub:
 
 
 HUB = Hub()
+
+
+# ------------------------------------------------------------------ links panel
+def _age(item: Optional[Dict[str, Any]], now: float) -> Optional[float]:
+    """How old the information is: the sender's own ts if it sent one, else when it
+    arrived here; None for a retained replay without ts (its age is unknown)."""
+    if not item:
+        return None
+    p = item.get("p")
+    ts = p.get("ts") if isinstance(p, dict) else None
+    if isinstance(ts, (int, float)):
+        return max(0.0, now - float(ts))
+    return None if item.get("retained") else max(0.0, now - item["ts"])
+
+
+def build_links(latest: Dict[str, Any], connected: bool, broker: str, llm: Dict[str, Any], now: float,
+                stale_s: float = 15.0, mode: str = "twin") -> List[Dict[str, Any]]:
+    rows = [{"group": "infrastructure", "name": "MQTT broker", "endpoint": broker,
+             "state": "ok" if connected else "bad", "detail": "connected" if connected else "DISCONNECTED"}]
+    item = latest.get(config.FLEET_STATUS_TOPIC)
+    age = _age(item, now)
+    running = isinstance((item or {}).get("p"), dict) and item["p"].get("scheduler") == "running"
+    rows.append({"group": "infrastructure", "name": "scheduler", "endpoint": config.FLEET_STATUS_TOPIC, "age_s": age,
+                 "state": "ok" if running and age is not None and age <= stale_s else "bad",
+                 "detail": "no status yet" if item is None else
+                 (f"{item['p'].get('scheduler')}, {item['p'].get('pending', 0)} pending" if isinstance(item["p"], dict)
+                  else "unreadable status")})
+    if llm.get("checked"):
+        rows.append({"group": "infrastructure", "name": "language model", "endpoint": llm["endpoint"],
+                     "state": "ok" if llm["ok"] else "bad", "age_s": now - llm["checked"], "detail": llm["detail"]})
+    for topic in sorted(latest):
+        m = re.fullmatch(r"robots/([^/]+)/([^/]+)/state", topic)
+        if not m:
+            continue
+        item, p = latest[topic], latest[topic].get("p") or {}
+        age = _age(item, now)
+        online = isinstance(p, dict) and p.get("online") is True
+        fresh = age is not None and age <= stale_s
+        state = "bad" if not online or not fresh else ("ok" if p.get("ready") else "warn")
+        detail = ("offline (last will)" if isinstance(p, dict) and p.get("online") is False else
+                  "no heartbeat for %.0f s" % age if age is not None and not fresh else
+                  str(p.get("detail") or ("ready" if p.get("ready") else "not ready")))
+        rows.append({"group": "agents", "name": f"{m.group(1)}/{m.group(2)}", "endpoint": "heartbeat",
+                     "age_s": age, "state": state, "detail": detail})
+    if mode == "twin":
+        item = latest.get("twin/links")
+        age = _age(item, now)
+        if item is None or age is None or age > TWIN_LINKS_STALE_S:
+            rows.append({"group": "devices", "name": "digital twin", "endpoint": "twin/links", "sim": True,
+                         "state": "bad", "age_s": age, "detail": "no word from the twin" if item is None else
+                         "twin silent for %.0f s" % age})
+        else:
+            for ln in (item["p"] or {}).get("links", []):
+                bits = []
+                if "clients" in ln:
+                    bits.append(f"{ln['clients']} client{'s' if ln['clients'] != 1 else ''}")
+                if ln.get("packets") is not None:
+                    bits.append(f"{ln['packets']} packets sent")
+                if ln.get("last_s") is not None:
+                    bits.append(f"last {ln.get('last') or 'message'} {ln['last_s']:.0f} s ago")
+                rows.append({"group": "devices", "name": ln.get("device"), "endpoint": ln.get("interface"),
+                             "sim": True, "state": _device_state(ln, stale_s),
+                             "detail": ", ".join(bits) or "-"})
+    return rows
+
+
+def _site_stale_s() -> float:
+    path = config.SITE_CONFIG_PATH if os.path.isabs(config.SITE_CONFIG_PATH) else os.path.join(ROOT, config.SITE_CONFIG_PATH)
+    return float((_load(path, {}) or {}).get("heartbeat_timeout_s", 15))
+
+
+def _device_state(ln: Dict[str, Any], stale_s: float) -> str:
+    """ok = someone is connected or used the interface within stale_s (the ONIX driver opens a
+    WebSocket per request, so 0 clients between requests is normal); idle = nobody uses it."""
+    if "clients" not in ln or ln["clients"]:
+        return "ok"
+    last = ln.get("last_s")
+    return "ok" if last is not None and last <= stale_s else "idle"
+
+
+LLM = {"endpoint": f"{config.OLLAMA_HOST}:{config.OLLAMA_PORT}", "ok": None, "detail": "", "checked": None}
+
+
+def probe_llm(timeout: float = 3.0) -> None:
+    url = f"http://{config.OLLAMA_HOST}:{config.OLLAMA_PORT}/api/tags"
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            models = [m.get("name", "") for m in (json.loads(r.read() or b"{}").get("models") or [])]
+        ms = (time.time() - t0) * 1000
+        want = config.OLLAMA_MODEL
+        have = want in models or (":" not in want and f"{want}:latest" in models)   # Ollama's default tag
+        LLM.update(ok=have, detail=(f"answers in {ms:.0f} ms, model {want} " + ("loaded" if have else
+                                    f"NOT pulled (has {', '.join(models) or 'none'})")))
+    except Exception as e:
+        LLM.update(ok=False, detail=f"unreachable: {e}")
+    LLM["checked"] = time.time()
+
+
+def links_loop(stop: threading.Event) -> None:
+    stale_s = _site_stale_s()
+    next_probe = 0.0
+    while not stop.wait(LINKS_PERIOD_S):
+        now = time.time()
+        if LLM_PROBE_S > 0 and now >= next_probe:
+            next_probe = now + LLM_PROBE_S
+            probe_llm()
+        with HUB.lock:
+            latest = dict(HUB.latest)
+        rows = build_links(latest, HUB.connected, f"{config.MQTT_BROKER_HOST}:{config.MQTT_BROKER_PORT}", LLM,
+                           time.time(), stale_s, GUI_MODE)
+        item = {"t": "_gui/links", "p": {"ts": now, "rows": rows}, "ts": now, "retained": False}
+        with HUB.lock:
+            HUB.latest["_gui/links"] = item
+        HUB.broadcast(item)
 
 
 def gui_config() -> Dict[str, Any]:
@@ -312,6 +440,7 @@ def main():
     logger.info("%s | GUI mode %s | operator control %s", config.describe_mode(), GUI_MODE,
                 "ON" if ALLOW_CONTROL else "OFF (read-only)")
     HUB.start()
+    threading.Thread(target=links_loop, args=(threading.Event(),), name="links", daemon=True).start()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     srv.daemon_threads = True
     logger.info("GUI on http://%s:%s", args.host, args.port)

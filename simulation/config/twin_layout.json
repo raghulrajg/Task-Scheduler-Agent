@@ -56,6 +56,17 @@
     "invalid_rate": 0.0
   },
 
+  "noise": {
+    "_comment": "Seeded sim-to-real disturbances (simulation/twin/noise.py), all 0 = the ideal plant. Seed: TWIN_SEED. amr_stop_error_sd_m / amr_yaw_error_sd_deg = arrival error (sd per axis), amr_speed_jitter / arm_time_jitter / belt_speed_jitter = sd of a per-mission speed or duration factor around 1, arm_grasp_fail_p = chance a grasp check fails, camera_time_sd_s = extra |N(0, sd)| camera latency. Change at run time with twin/control cmd 'noise' (knobs, seed); the fault scenarios (config/scenarios) do. Values here are not measurements of the real cell.",
+    "amr_stop_error_sd_m": 0.0,
+    "amr_yaw_error_sd_deg": 0.0,
+    "amr_speed_jitter": 0.0,
+    "arm_time_jitter": 0.0,
+    "arm_grasp_fail_p": 0.0,
+    "camera_time_sd_s": 0.0,
+    "belt_speed_jitter": 0.0
+  },
+
   "sources": {
     "manufacturing_1": {"product": "ABCD", "stock": null}
   },

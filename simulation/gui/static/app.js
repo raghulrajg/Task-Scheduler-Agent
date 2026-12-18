@@ -352,28 +352,58 @@ function renderKpis() {
   if (s) items.push(["Inspected", s.inspected, ""], ["OK", s.ok, "good"], ["NG", s.ng + s.invalid, "bad"],
     ["Routed right", s.correct, "good"], ["Misrouted", s.misrouted, s.misrouted ? "bad" : ""],
     ["Avg cycle", s.avg_cycle_s != null ? s.avg_cycle_s + "s" : "—", ""]);
+  if (s && s.lost_on_restart) items.push(["Lost on twin restart", s.lost_on_restart, "bad"]);   // only after one happened
   for (const [k, v, c] of items) { const d = h("div", "kpi " + c); d.appendChild(h("div", "v", String(v))); d.appendChild(h("div", "k", k)); box.appendChild(d); }
 }
 
 // ------------------------------------------------------------------ operator feedback
+// hmi/feedback messages of one request are merged, so needs_confirmation stays set after the
+// answer: a request awaits the operator only until it is forwarded, discarded or given up,
+// and not while this browser's own answer is on its way.
+const awaiting = (f) => !!f.needs_confirmation && !f.forwarded && !f.discarded && f.ok !== false && !f.answered;
+async function answer(f, confirm) {
+  f.answered = confirm ? "confirm" : "reject"; renderFeedback();
+  const r = await post("/api/confirm", { request_id: f.request_id, confirm });
+  if (!r.ok) {                                                 // not sent: let the operator try again
+    const cur = st.feedback[f.request_id] || f;                // (a message may have merged into a new object meanwhile)
+    cur.answered = null; renderFeedback();
+  }
+}
 function renderFeedback() {
   const box = $("#feedback"); box.innerHTML = "";
   const items = Object.values(st.feedback).sort((a, b) => b.ts - a.ts).slice(0, 4);
   for (const f of items) {
-    const d = h("div", "fb " + (f.needs_confirmation ? "ask" : f.ok === false ? "bad" : f.forwarded ? "ok" : ""));
-    const head = f.forwarded ? "Sent to the scheduler" : f.needs_confirmation ? "Understood as (confirm before robots move)" : f.discarded ? "Discarded" : f.ok === false ? "Not accepted" : "Thinking…";
+    const wait = awaiting(f);
+    const d = h("div", "fb " + (wait ? "ask" : f.ok === false ? "bad" : f.forwarded ? "ok" : ""));
+    const head = f.forwarded ? "Sent to the scheduler" : f.discarded ? "Discarded" : f.ok === false ? "Not accepted"
+      : f.answered ? (f.answered === "confirm" ? "Confirming…" : "Rejecting…")
+      : wait ? "Understood as (confirm before robots move)" : "Thinking…";
     d.appendChild(h("div", "", `${head} · ${f.request_id}`));
     if (f.prompt) d.appendChild(h("div", "hint", `“${f.prompt}”`));
     if (f.instruction) d.appendChild(h("pre", "mono", JSON.stringify(f.instruction, null, 0)));
     if (f.error) d.appendChild(h("div", "", f.error));
-    if (f.needs_confirmation && st.cfg.control) {
+    if (wait && st.cfg.control) {
       const row = h("div", "row");
-      const ok = h("button", "primary", "Confirm"); ok.onclick = () => post("/api/confirm", { request_id: f.request_id, confirm: true });
-      const no = h("button", "", "Reject"); no.onclick = () => post("/api/confirm", { request_id: f.request_id, confirm: false });
+      const ok = h("button", "primary", "Confirm"); ok.onclick = () => answer(f, true);
+      const no = h("button", "", "Reject"); no.onclick = () => answer(f, false);
       row.append(ok, no); d.appendChild(row);
     }
     box.appendChild(d);
   }
+}
+
+// ------------------------------------------------------------------ links (from the GUI server, every 2 s)
+function renderLinks(p) {
+  const tb = $("#links tbody"); tb.innerHTML = "";
+  for (const r of (p && p.rows) || []) {
+    const tr = h("tr"), name = h("td", "", r.name || "?");
+    if (r.sim) { const b = h("span", "pill info", "SIM"); b.title = "emulated by the digital twin, not the real device"; name.append(" ", b); }
+    const state = h("td"); state.appendChild(h("span", "pill " + ({ ok: "good", warn: "warn", bad: "bad" }[r.state] || ""), r.state));
+    tr.append(name, h("td", "mono small", r.endpoint || ""), state,
+      h("td", "mono small", r.age_s != null ? `${r.age_s.toFixed(1)} s` : "—"), h("td", "small", r.detail || ""));
+    tb.appendChild(tr);
+  }
+  $("#linksAge").textContent = p && p.ts ? `judged by the GUI server · ${fmtT(p.ts)}` : "";
 }
 
 // ------------------------------------------------------------------ log
@@ -394,6 +424,7 @@ function schedEventText(e) {
 // ------------------------------------------------------------------ message dispatch
 function onMsg(m) {
   const t = m.t, p = m.p;
+  if (t === "_gui/links") { renderLinks(p); return; }
   if (t === "_gui/broker") { const b = $("#brokerBadge"); b.textContent = p.connected ? `broker ${st.cfg ? st.cfg.broker : ""}` : "broker DISCONNECTED"; b.className = "badge " + (p.connected ? "ok" : "bad"); return; }
   if (t === "twin/state") { st.twin = p; st.twinTs = Date.now(); syncControls(); return; }
   if (t === "twin/info") return;
@@ -407,13 +438,17 @@ function onMsg(m) {
     addLog("sched", "scheduler", schedEventText(p), lvl, p.ts); return;
   }
   if (t === "hmi/feedback" && p && p.request_id) {
-    st.feedback[p.request_id] = { ...(st.feedback[p.request_id] || {}), ...p, ts: Date.now() };
-    renderFeedback();
+    const old = st.feedback[p.request_id] || {};
+    // a late echo (e.g. "nothing awaiting confirmation" after a second confirm) must not undo the outcome
+    if (!((old.forwarded || old.discarded) && p.ok === false)) { st.feedback[p.request_id] = { ...old, ...p, ts: Date.now() }; renderFeedback(); }
     addLog("hmi", "reasoning", p.forwarded ? `forwarded ${JSON.stringify(p.instruction)}` : p.needs_confirmation ? `awaiting confirmation ${JSON.stringify(p.instruction)}` : p.error || JSON.stringify(p), p.ok === false ? "err" : "ok", m.ts);
     return;
   }
   if (t === "hmi/user_prompt") { const txt = typeof p === "string" ? p : p && p.prompt; addLog("hmi", "operator", `prompt: ${txt}`, "", m.ts);
-    if (p && p.request_id && !st.feedback[p.request_id]) { st.feedback[p.request_id] = { request_id: p.request_id, prompt: txt, ts: Date.now() }; renderFeedback(); } return; }
+    if (p && p.request_id) { const old = st.feedback[p.request_id];
+      if (!old) { st.feedback[p.request_id] = { request_id: p.request_id, prompt: txt, ts: Date.now() }; renderFeedback(); }
+      else if (!old.prompt) { old.prompt = txt; renderFeedback(); } }
+    return; }
   if (t === "twin/events" && p) { addLog("plant", p.kind, p.text, p.level === "warn" ? "warn" : p.correct === false ? "err" : p.correct ? "ok" : "", p.ts); return; }
   if (/autonomous\/product\/Transformation$/.test(t) && p) { if (!m.retained) addLog("plant", "Opta MQTT", `verdict ${p.result}${p.valid === false ? " (invalid)" : ""} cycle ${p.cycle}`, p.result === "OK" ? "ok" : "err", m.ts); return; }
   if (/^qc\/[^/]+\/request$/.test(t) && p) { addLog("plant", "qc agent", `waiting for the verdict of ${p.product || "part"} (${p.request_id || ""})`, "", m.ts); return; }
@@ -439,7 +474,14 @@ function wireControls() {
     const text = $("#prompt").value.trim() || $("#prompt").placeholder;
     $("#promptHint").textContent = "sent, waiting for the model…";
     const r = await post("/api/prompt", { prompt: text });
-    if (r.request_id) { st.feedback[r.request_id] = { request_id: r.request_id, prompt: text, ts: Date.now() }; renderFeedback(); }
+    // The model's answer can arrive over SSE before this HTTP response does (the mock LLM answers in
+    // milliseconds): add what this response knows, never overwrite an answer that is already here.
+    if (r.request_id) {
+      const old = st.feedback[r.request_id];
+      if (!old) st.feedback[r.request_id] = { request_id: r.request_id, prompt: text, ts: Date.now() };
+      else if (!old.prompt) old.prompt = text;
+      renderFeedback();
+    }
     setTimeout(() => $("#promptHint").textContent = "", 4000);
   };
   $("#sendJob").onclick = async () => {
