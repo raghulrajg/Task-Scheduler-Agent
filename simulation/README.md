@@ -35,16 +35,27 @@ verdict can never answer for the real fleet.
 
 ```bash
 cd simulation
-cp .env.example .env          # pick profiles, model, ports, GUI password
-docker compose up -d --build  # first start downloads llama3:8b (~4.7 GB)
-docker compose logs -f ollama-pull   # wait for "success" once
+cp .env.example .env                  # pick profiles, model, ports, GUI password
+docker compose up -d --build --wait   # returns when every service is healthy; first start downloads llama3:8b (~4.7 GB)
+docker compose logs -f ollama-pull    # wait for "success" once
 open http://localhost:8080
 ```
+
+Every long-running service except the optional `central` has a health check (agents: a fresh retained heartbeat; scheduler: a fresh
+`running` status; reasoning: the LLM answers), so `--wait` fails and names
+the service that is not up. `docker compose ps` shows the same. The broker, GUI and Ollama ports listen on
+**127.0.0.1 only** by default (the broker is anonymous and the GUI can command the twin); set
+`BROKER_BIND` / `GUI_BIND` / `OLLAMA_BIND=0.0.0.0` in `.env` to open them to the network, then set
+`GUI_PASSWORD`. Container logs are rotated (`LOG_MAX_SIZE`, `LOG_MAX_FILE`).
 
 - **GPU:** `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d` (NVIDIA Container Toolkit).
 - **Small machine / CPU only:** set `OLLAMA_MODEL=llama3.2:3b` (or `llama3.2:1b`) in `.env`.
 - **No internet for the model (CI):** `COMPOSE_PROFILES=planner,mock-llm` and `LLM_HOST=mock-llm`.
 - **Behind a TLS-inspecting proxy:** `docker build --secret id=extra_ca,src=/path/ca.crt -f simulation/Dockerfile -t fleet-twin ..` once, then `docker compose up -d --no-build`.
+- **Ollama already installed on this computer:** `LLM_HOST=host.docker.internal` and no `llm` profile
+  (works on Windows, macOS and Linux; on Linux the host's Ollama must listen beyond 127.0.0.1).
+- **Windows 10/11:** Docker Desktop with the WSL 2 backend. Run the commands in PowerShell or a WSL shell;
+  keep the volumes as they are (named volumes: the state files are not safe on a Windows bind mount).
 
 ## Use the GUI
 
@@ -95,8 +106,9 @@ follows the plant.
 
 ## Deploy
 
-The stack is deployment-shaped: one image (`fleet-twin`) for all Python parts, health checks,
-`restart: unless-stopped`, persistent volumes for the model, scheduler state and the central agent's
+The stack is deployment-shaped: one image (`fleet-twin`) for all Python parts, health checks on the
+long-running services, `restart: unless-stopped`, rotated logs, host ports on 127.0.0.1 unless opened,
+persistent volumes for the model, scheduler state and the central agent's
 knowledge, an optional GUI login (`GUI_PASSWORD`, user `operator`), and no secrets in the repo.
 On a server: clone, `cp simulation/.env.example simulation/.env`, set `GUI_PASSWORD`, `docker compose up -d --build`.
 Put the GUI behind your reverse proxy/TLS if it is reachable beyond the plant network.
