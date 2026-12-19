@@ -6,7 +6,7 @@ agent of the cell, a **local Llama model**, a **digital twin** of the plant, and
 (LLM prompt → plan → robots → conveyor QC → right bin) before anything moves
 on the real robots, to rehearse faults, and to demo the system.
 
-![GUI](docs/gui.png)
+![The simulation GUI after one operator job](docs/gui.png)
 
 ## What runs
 
@@ -80,24 +80,22 @@ the service that is not up. `docker compose ps` shows the same. The broker, GUI 
 
 ### Screenshots
 
-Taken from this stack with the mock LLM, during one operator job and then an AMR e-stop injected from the
-fault panel.
-
-![The whole GUI after a job](docs/screenshots/01_full_dashboard.png)
+Each panel on its own, taken from this stack with the mock LLM during one operator job and then an AMR
+e-stop injected from the fault panel. The whole page at the top of this README is from the same run.
 
 | | |
 |---|---|
-| ![Plant map](docs/screenshots/02_plant_map_amr_carrying_part.png)<br>**Plant:** `robot_01` carries part P0002 (grey: not inspected yet) to the QC station. | ![Operator console](docs/screenshots/03_operator_console_confirm.png)<br>**Operator:** what the model understood, waiting for Confirm or Reject. |
-| ![Arm side view](docs/screenshots/04_arm_placing_part_on_conveyor.png)<br>**Arm:** the Nova 2 places the part on the belt (`place_conveyor_entry`, phase approach). | ![Conveyor](docs/screenshots/05_conveyor_part_under_camera.png)<br>**Conveyor:** the part waits under the SC3000 for its verdict (S2 lit, `WAIT_RESULT`). |
-| ![Jobs](docs/screenshots/06_jobs_active.png)<br>**Jobs:** one job at its quality check, one completed. | ![KPIs](docs/screenshots/07_kpis.png)<br>**KPIs:** counted against the twin's ground truth. |
-| ![Fault injection](docs/screenshots/09_fault_controls_estop_on.png)<br>**Fault injection:** the AMR e-stop is on. | ![Plant map during the e-stop](docs/screenshots/10_plant_map_estop.png)<br>**Plant:** the e-stopped AMR turns red. |
-| ![Robots](docs/screenshots/11_robots_estop.png)<br>**Robots:** the AMR is not ready while its e-stop is active. | |
+| ![Plant map](docs/screenshots/01_plant_map_amr_carrying_part.png)<br>**Plant:** `robot_01` carries part P0002 (grey: not inspected yet) to the QC station. | ![Operator console](docs/screenshots/02_operator_console_confirm.png)<br>**Operator:** what the model understood, waiting for Confirm or Reject. |
+| ![Arm side view](docs/screenshots/03_arm_placing_part_on_conveyor.png)<br>**Arm:** the Nova 2 places the part on the belt (`place_conveyor_entry`, phase approach). | ![Conveyor](docs/screenshots/04_conveyor_part_under_camera.png)<br>**Conveyor:** the part waits under the SC3000 for its verdict (S2 lit, `WAIT_RESULT`). |
+| ![Jobs](docs/screenshots/05_jobs_active.png)<br>**Jobs:** one job at its quality check, one completed. | ![KPIs](docs/screenshots/06_kpis.png)<br>**KPIs:** counted against the twin's ground truth. |
+| ![Fault injection](docs/screenshots/08_fault_controls_estop_on.png)<br>**Fault injection:** the AMR e-stop is on. | ![Plant map during the e-stop](docs/screenshots/09_plant_map_estop.png)<br>**Plant:** the e-stopped AMR turns red. |
+| ![Robots](docs/screenshots/10_robots_estop.png)<br>**Robots:** the AMR is not ready while its e-stop is active. | |
 
-![Links panel](docs/screenshots/08_links.png)
+![Links panel](docs/screenshots/07_links.png)
 
 **Links:** every link and how fresh it is; the emulated device interfaces are marked SIM.
 
-![Event log](docs/screenshots/12_event_log.png)
+![Event log](docs/screenshots/11_event_log.png)
 
 **Event log:** scheduler, robot, plant and operator events, newest first.
 
