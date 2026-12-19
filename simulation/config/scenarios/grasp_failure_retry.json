@@ -1,0 +1,7 @@
+{
+  "description": "The first pick fails its grasp check: the scheduler retries the pick once and the job still completes.",
+  "jobs": 1,
+  "faults": [{"when": {"event": "subtask_dispatched", "action": "pick", "nth": 1}, "twin": {"cmd": "arm_fail_next"}}],
+  "expect": {"jobs.completed": 1, "jobs.failed": 0, "steps.pick.failed": 1, "retries.by_action.pick": 1, "twin.delivered": 1},
+  "timeout_s": 300
+}

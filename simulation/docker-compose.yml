@@ -6,8 +6,21 @@
 #
 # See simulation/README.md. Everything runs in TEST mode (topics under "sim/"),
 # so it can never command the real robots even if pointed at the real broker.
+#
+# Every long-running service (except the optional central) has a health check, so
+#   docker compose up -d --wait
+# returns only once the whole fleet is up (or fails, naming the service that is not).
+# Host ports are bound to 127.0.0.1 unless BROKER_BIND / GUI_BIND / OLLAMA_BIND say
+# otherwise (the broker is anonymous and the twin GUI has operator control).
 
 name: fleet-twin
+
+# Docker's default json-file log grows without limit; rotate it.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: "${LOG_MAX_FILE:-5}"
 
 x-fleet: &fleet
   build:
@@ -15,6 +28,11 @@ x-fleet: &fleet
     dockerfile: simulation/Dockerfile
   image: fleet-twin:${FLEET_TAG:-latest}
   restart: unless-stopped
+  logging: *logging
+  # host.docker.internal = this computer, also on Linux: lets the stack use an
+  # Ollama installed on the host (LLM_HOST=host.docker.internal, no "llm" profile).
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   environment: &fleet-env
     RUN_MODE: test
     MQTT_BROKER_HOST: broker
@@ -35,16 +53,24 @@ x-fleet: &fleet
     broker:
       condition: service_healthy
 
+# Robot agents: healthy = retained heartbeat online and fresh (simulation/tools/healthcheck.py).
+x-agent-health: &agent-health
+  interval: 15s
+  timeout: 10s
+  retries: 3
+  start_period: 30s
+
 services:
   # ------------------------------------------------------------------ infrastructure
   broker:
     image: eclipse-mosquitto:2.0.20
     restart: unless-stopped
+    logging: *logging
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-    ports:
-      - "${MQTT_PORT:-1883}:1883"
-      - "${MQTT_WS_PORT:-9001}:9001"
+    ports:                           # anonymous broker: local only unless BROKER_BIND=0.0.0.0 (e.g. for the HMI app)
+      - "${BROKER_BIND:-127.0.0.1}:${MQTT_PORT:-1883}:1883"
+      - "${BROKER_BIND:-127.0.0.1}:${MQTT_WS_PORT:-9001}:9001"
     healthcheck:
       test: ["CMD", "mosquitto_sub", "-t", "$$SYS/broker/version", "-C", "1", "-W", "3"]
       interval: 5s
@@ -55,10 +81,11 @@ services:
     image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.12.6}
     restart: unless-stopped
     profiles: ["llm"]
+    logging: *logging
     volumes:
       - ollama:/root/.ollama
     ports:
-      - "${OLLAMA_PORT:-11434}:11434"
+      - "${OLLAMA_BIND:-127.0.0.1}:${OLLAMA_PORT:-11434}:11434"
     environment:
       OLLAMA_KEEP_ALIVE: 30m
     healthcheck:
@@ -71,6 +98,7 @@ services:
     image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.12.6}
     profiles: ["llm"]
     restart: "no"
+    logging: *logging
     environment:
       OLLAMA_HOST: ollama:11434
     entrypoint: ["sh", "-c", "ollama pull ${OLLAMA_MODEL:-llama3:8b} && ollama pull ${CENTRAL_OLLAMA_MODEL:-llama3:8b}"]
@@ -82,11 +110,28 @@ services:
     <<: *fleet
     profiles: ["mock-llm"]
     command: ["python3", "-m", "simulation.tools.mock_ollama", "--model", "${OLLAMA_MODEL:-llama3:8b}"]
+    healthcheck:
+      test: ["CMD", "python3", "-m", "simulation.tools.healthcheck", "http", "http://127.0.0.1:11434/api/tags"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
   # ------------------------------------------------------------------ the plant (digital twin)
   twin:
     <<: *fleet
     command: ["python3", "-m", "simulation.twin.engine", "--speed", "${TWIN_SPEED:-1}"]
+    environment:
+      <<: *fleet-env
+      TWIN_SEED: ${TWIN_SEED:-}                       # empty = a new random world each start
+      TWIN_FEEDBACK_PORT: ${TWIN_FEEDBACK_PORT:-30004}  # -1 = no real-time feedback port
+      # counters, bins, stock and AMR/arm pose survive a twin restart (docker compose down -v = a fresh plant)
+      TWIN_STATE_PATH: /app/state/twin_state.json
+      TWIN_STATE_SAVE_S: ${TWIN_STATE_SAVE_S:-5}
+    volumes:
+      - twin-state:/app/state
+    # The emulated device interfaces, reachable from the other containers only (not published):
+    # ONIX HTTP 3000 / WS 4000 / WS 7000, Dobot dashboard 29999, Dobot real-time feedback 30004.
+    expose: ["3000", "4000", "7000", "29999", "30004"]
     healthcheck:
       test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 29999), 2)"]
       interval: 5s
@@ -97,6 +142,7 @@ services:
   agent-amr:                         # ONIX base: onix driver -> twin's ONIX API
     <<: *fleet
     command: ["python3", "robot_agent.py", "--config", "simulation/config/agents/robot_01_amr.json"]
+    healthcheck: {<<: *agent-health, test: ["CMD", "python3", "-m", "simulation.tools.healthcheck", "agent", "robot_01/amr"]}
     depends_on: &needs-twin
       broker: {condition: service_healthy}
       twin: {condition: service_healthy}
@@ -104,11 +150,13 @@ services:
   agent-arm:                         # Dobot Nova 2: dobot driver -> twin's dashboard port 29999
     <<: *fleet
     command: ["python3", "robot_agent.py", "--config", "simulation/config/agents/robot_01_arm.json"]
+    healthcheck: {<<: *agent-health, test: ["CMD", "python3", "-m", "simulation.tools.healthcheck", "agent", "robot_01/arm"]}
     depends_on: *needs-twin
 
   agent-qc:                          # conveyor QC: conveyor_inspection driver <- twin's Opta verdicts
     <<: *fleet
     command: ["python3", "robot_agent.py", "--config", "simulation/config/agents/qc_01_conveyor.json"]
+    healthcheck: {<<: *agent-health, test: ["CMD", "python3", "-m", "simulation.tools.healthcheck", "agent", "qc_01/scanner"]}
     depends_on: *needs-twin
 
   # ------------------------------------------------------------------ orchestrator A: Task Scheduler + reasoning agent (profile "planner")
@@ -121,11 +169,23 @@ services:
       SCHEDULER_STATE_PATH: /app/state/test_scheduler_state.json
     volumes:
       - scheduler-state:/app/state
+    healthcheck:                     # retained scheduler/status says running and is fresh
+      test: ["CMD", "python3", "-m", "simulation.tools.healthcheck", "scheduler"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
   reasoning:                         # natural language -> local Llama -> validated job
     <<: *fleet
     profiles: ["planner"]
     command: ["python3", "reasoning_agent.py"]
+    healthcheck:                     # useful only while its LLM answers (Ollama, mock or host)
+      test: ["CMD", "python3", "-m", "simulation.tools.healthcheck", "llm"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
   # ------------------------------------------------------------------ orchestrator B: Central Reasoning Agent (profile "central")
   central:
@@ -142,6 +202,9 @@ services:
         CMD ["python3", "-m", "central_agent.service"]
     image: central-reasoning-agent:${FLEET_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       MQTT_BROKER_HOST: broker
       MQTT_BROKER_PORT: "1884"       # mount point sim/: root topics land in the twin's namespace
@@ -169,13 +232,31 @@ services:
       GUI_MODE: twin
       GUI_PASSWORD: ${GUI_PASSWORD:-}
       ORCHESTRATOR: ${ORCHESTRATOR:-planner}
-    ports:
-      - "${GUI_PORT:-8080}:8080"
+    ports:                           # local only unless GUI_BIND=0.0.0.0 (then set GUI_PASSWORD)
+      - "${GUI_BIND:-127.0.0.1}:${GUI_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 10
+
+  # ------------------------------------------------------------------ flight recorder (read-only: never publishes)
+  recorder:                          # every message of the run -> SQLite; KPIs: simulation/tools/report.py
+    <<: *fleet
+    command: ["python3", "-m", "simulation.recorder.recorder", "--db", "/app/state/fleet.db"]
+    environment:
+      <<: *fleet-env
+      RECORDER_KEEP_DAYS: ${RECORDER_KEEP_DAYS:-7}           # 0 = keep forever
+      RECORDER_MAX_MB: ${RECORDER_MAX_MB:-500}               # 0 = no size limit
+      RECORDER_DOWNSAMPLE: ${RECORDER_DOWNSAMPLE:-twin/state=1}
+    volumes:
+      - recorder-data:/app/state     # a named volume: SQLite's WAL is not safe on a Windows bind mount
+    healthcheck:
+      test: ["CMD", "python3", "-m", "simulation.tools.healthcheck", "sqlite", "/app/state/fleet.db"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
   # ------------------------------------------------------------------ end-to-end check:  docker compose run --rm smoke
   smoke:
@@ -184,8 +265,20 @@ services:
     restart: "no"
     command: ["python3", "-m", "simulation.tools.smoke_test", "--jobs", "${SMOKE_JOBS:-2}"]
 
+  scenarios:                         # fault/recovery scenarios: docker compose run --rm scenarios [python3 -m simulation.tools.scenarios NAME...]
+    <<: *fleet
+    profiles: ["test"]
+    restart: "no"
+    command: ["python3", "-m", "simulation.tools.scenarios"]
+
+networks:
+  default:                           # one private bridge network per stack; services find each other by name
+    driver: bridge
+
 volumes:
   ollama:
-    name: fleet-twin-ollama
+    name: fleet-twin-ollama          # shared by name: the model is downloaded once per machine
   scheduler-state:
+  twin-state:
+  recorder-data:
   central-knowledge:

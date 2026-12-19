@@ -1,0 +1,8 @@
+{
+  "description": "Seeded sim-to-real noise inside the cell's tolerances (AMR stop error sd 1 cm, yaw 0.5 deg, 5 % speed/arm/belt jitter, camera latency sd 0.1 s): verified arrival still passes and the jobs complete. The values are illustrative, not measurements of the real cell.",
+  "setup": [{"cmd": "noise", "seed": 7, "knobs": {"amr_stop_error_sd_m": 0.01, "amr_yaw_error_sd_deg": 0.5,
+             "amr_speed_jitter": 0.05, "arm_time_jitter": 0.05, "camera_time_sd_s": 0.1, "belt_speed_jitter": 0.05}}],
+  "jobs": 2,
+  "expect": {"jobs.completed": 2, "jobs.failed": 0, "steps.navigate.failed": 0, "steps.navigate.arrival_error_m.max": ">0"},
+  "timeout_s": 420
+}

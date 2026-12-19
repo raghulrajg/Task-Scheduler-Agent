@@ -3,7 +3,9 @@ simulation/twin/dobot.py
 ------------------------
 Emulated Dobot Nova 2 controller: the TCP dashboard port (29999) that
 drivers/dobot.py talks to, with the reply format of the Dobot TCP/IP Remote
-Control Interface ("ErrorID,{values},Cmd(args);").
+Control Interface ("ErrorID,{values},Cmd(args);"). The real-time feedback
+port (30004) is in feedback.py; it reports the joints and joint speeds this
+module animates.
 
 RunScript("<project>") runs one of the DobotStudio Pro projects named in the
 arm's agent config. The emulator knows from that same projects map what each
@@ -39,19 +41,27 @@ class DobotEmulator:
         self.world = world
         self._job = None          # running project thread
         self._abort = threading.Event()
+        self.clients: List[str] = []         # connected dashboard clients (links panel)
+        self.last_command = None             # (time, command name)
         emu = self
 
         class Handler(socketserver.StreamRequestHandler):
             def handle(self):
-                for raw in self.rfile:
-                    line = raw.decode("utf-8", "replace").strip()
-                    if line:
-                        try:
-                            reply = emu.respond(line)
-                        except Exception:      # never kill the connection on a bad command
-                            logger.exception("dobot emulator error on %r", line)
-                            reply = f"-1,{{}},{line};"
-                        self.wfile.write((reply + "\n").encode())
+                peer = "%s:%s" % self.client_address[:2]
+                emu.clients.append(peer)
+                try:
+                    for raw in self.rfile:
+                        line = raw.decode("utf-8", "replace").strip()
+                        if line:
+                            emu.last_command = (time.time(), line.split("(")[0])
+                            try:
+                                reply = emu.respond(line)
+                            except Exception:      # never kill the connection on a bad command
+                                logger.exception("dobot emulator error on %r", line)
+                                reply = f"-1,{{}},{line};"
+                            self.wfile.write((reply + "\n").encode())
+                finally:
+                    emu.clients.remove(peer)
 
         socketserver.ThreadingTCPServer.allow_reuse_address = True
         self.server = socketserver.ThreadingTCPServer((host, port), Handler)
@@ -134,7 +144,7 @@ class DobotEmulator:
         cfg = w.layout["arm"]
         travel = w.travel_joints
         work = [float(j) for j in cfg.get("work_joints", {}).get(action, travel)]
-        total = float(cfg.get("project_time_s", 6.0))
+        total = float(cfg.get("project_time_s", 6.0)) * w.noise.arm_duration_factor()   # 1.0 unless arm_time_jitter
         with w.lock:
             w.arm.update(project=project, action=action, location=location, phase="approach", progress=0.0)
             w.event("arm", f"RunScript {project} ({action} at {location})")
@@ -143,16 +153,25 @@ class DobotEmulator:
             t0 = time.time()
             while True:
                 if self._abort.is_set():
-                    return False
+                    return _halt()
                 with w.lock:
                     if w.arm["mode"] in (9, 11):         # alarm injected mid-motion: controller halts
-                        return False
+                        return _halt()
                     t = (time.time() - t0) * w.speed / max(0.01, seconds)
                     w.arm["joints"] = _lerp(frm, to, t)
                     w.arm["progress"] = min(1.0, t)
+                    w.arm["q_target"] = list(to)
+                    # constant joint speed along the segment (deg/s), as the real-time feedback reports it
+                    w.arm["qd"] = ([0.0] * 6 if t >= 1.0
+                                   else [(b - a) * w.speed / max(0.01, seconds) for a, b in zip(frm, to)])
                 if t >= 1.0:
                     return True
                 time.sleep(0.05)
+
+        def _halt() -> bool:
+            with w.lock:
+                w.arm["qd"], w.arm["q_target"] = [0.0] * 6, None
+            return False
 
         result = 1
         if not move(travel, work, total * 0.4):
@@ -180,6 +199,7 @@ class DobotEmulator:
             return self._aborted()
         with w.lock:
             w.arm["joints"] = list(travel)
+            w.arm["qd"], w.arm["q_target"] = [0.0] * 6, None
             w.arm["register"][0] = result
             w.arm.update(mode=5, project=None, action=None, location=None, phase=None, progress=0.0)
             w.event("arm", f"{project} finished, result register = {result}")

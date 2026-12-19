@@ -1,0 +1,7 @@
+{
+  "description": "The camera goes offline as the first part reaches QC: no verdict means no pass (fail-closed). The job fails, the part never reaches a bin, and nothing is routed on a guess.",
+  "jobs": 1,
+  "faults": [{"when": {"event": "subtask_dispatched", "action": "quality_check", "nth": 1}, "twin": {"cmd": "camera_offline", "on": true}}],
+  "expect": {"jobs.completed": 0, "jobs.failed": 1, "steps.quality_check.done": 0, "qc.passed": 0, "twin.delivered": 0},
+  "timeout_s": 480
+}

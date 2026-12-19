@@ -1,0 +1,14 @@
+# Line endings. The Docker images and their config files are built and mounted
+# on Linux AND on Windows (Docker Desktop). A Windows checkout with
+# core.autocrlf=true would turn them into CRLF, which breaks shell scripts and
+# config parsers inside the Linux containers, so text files are LF everywhere.
+# Windows batch and PowerShell scripts keep CRLF, as cmd.exe expects.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.stl binary
+*.STL binary
+*.db binary

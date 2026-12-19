@@ -46,13 +46,14 @@ h1 { font-size: 17px; margin: 0; }
     "plant robots"
     "station jobs"
     "station faults"
+    "links links"
     "log log"; }
 .plant { grid-area: plant; } .operator { grid-area: operator; } .kpis { grid-area: kpis; }
 .robots { grid-area: robots; } .station { grid-area: station; } .jobs { grid-area: jobs; }
-.faults { grid-area: faults; } .log { grid-area: log; }
+.faults { grid-area: faults; } .log { grid-area: log; } .links { grid-area: links; }
 @media (max-width: 980px) {
   .grid { grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "plant" "operator" "kpis" "robots" "station" "jobs" "faults" "log"; padding: 12px 16px; }
+    grid-template-areas: "plant" "operator" "kpis" "robots" "station" "jobs" "faults" "links" "log"; padding: 12px 16px; }
 }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); min-width: 0; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }

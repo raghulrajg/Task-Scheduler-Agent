@@ -8,8 +8,11 @@ picks it up until it lands in a bin, together with its TRUE quality, so the
 twin can check what the real system can't: whether each part was routed
 correctly.
 
-The hardware emulators (ONIX API, Dobot dashboard port, Opta MQTT) are thin
-protocol layers on top of this model; see onix.py, dobot.py and opta.py.
+The hardware emulators are thin protocol layers on top of this model: the
+ONIX API (onix.py, around tools/onix_simulator.py), the Dobot dashboard and
+real-time feedback ports (dobot.py, feedback.py). The Opta state machine and
+the camera model live here, in World. Optional seeded disturbances: noise.py;
+what survives a twin restart: persist.py.
 """
 
 import itertools
@@ -21,6 +24,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 import stations as stations_mod
+from simulation.twin.noise import Noise
 
 OPTA_STATES = ("IDLE", "RUN_TO_CAMERA", "SETTLE", "WAIT_RESULT", "WAIT_EXIT_CLEAR", "RUN_TO_EXIT", "AT_EXIT",
                "STOPPED", "FAULT")
@@ -30,8 +34,8 @@ SENSOR_WINDOW_M = 0.06
 class Part:
     _ids = itertools.count(1)
 
-    def __init__(self, product: str, defective: bool):
-        self.id = f"P{next(self._ids):04d}"
+    def __init__(self, product: str, defective: bool, pid: Optional[str] = None):
+        self.id = pid or f"P{next(self._ids):04d}"
         self.product = product
         self.defective = defective
         self.where = "gripper"           # gripper | belt | bin | removed
@@ -55,15 +59,18 @@ class World:
         self.site = site
         self.speed = speed
         self.rng = random.Random(seed)
+        self.noise = Noise(layout.get("noise"), seed)   # all knobs 0 = the ideal plant (no draws)
         self.events: List[Dict[str, Any]] = []      # twin-side events, drained by the engine
         self.parts: List[Part] = []
+        self.part_seq = 0                             # last part number (continues after a restore, persist.py)
 
         # ---- arm ------------------------------------------------------------------------
         arm = layout["arm"]
         self.travel_joints = [float(j) for j in arm["travel_joints"]]
         self.arm = {"mode": 5, "joints": list(self.travel_joints), "project": None, "action": None,
                     "location": None, "phase": None, "holding": None, "alarms": [], "register": {0: 0},
-                    "fail_next": False, "progress": 0.0}
+                    "fail_next": False, "progress": 0.0,
+                    "qd": [0.0] * 6, "q_target": None}      # joint speed / segment target (real-time feedback)
         # project name -> (action, location), from the SAME projects map the arm agent uses
         self.projects = {proj: (action, loc) for action, by_loc in arm_projects.items() for loc, proj in by_loc.items()}
 
@@ -86,7 +93,7 @@ class World:
         self.bins = {name: {"count": 0, "good": 0, "bad": 0, "label": b.get("label", name), "kind": b.get("kind")}
                      for name, b in layout.get("bins", {}).items()}
         self.stats = {"picked": 0, "inspected": 0, "ok": 0, "ng": 0, "invalid": 0, "delivered": 0,
-                      "correct": 0, "misrouted": 0, "cycle_times": []}
+                      "correct": 0, "misrouted": 0, "lost_on_restart": 0, "cycle_times": []}
 
     # ------------------------------------------------------------------ helpers
     def event(self, kind: str, text: str, **fields):
@@ -143,6 +150,8 @@ class World:
             why = self.base_at(location)
             if why:
                 return why
+            if self.noise.arm_grasp_fails():
+                return "grasp check failed (noise: arm_grasp_fail_p)"
             holding = self.arm["holding"]
             if action == "pick":
                 if holding:
@@ -162,7 +171,9 @@ class World:
                     return f"{location} is empty"
                 if src["stock"] is not None:
                     src["stock"] -= 1
-                p = Part(src["product"], self.rng.random() < float(self.camera.get("defect_rate", 0.0)))
+                self.part_seq += 1
+                p = Part(src["product"], self.rng.random() < float(self.camera.get("defect_rate", 0.0)),
+                         pid=f"P{self.part_seq:04d}")
                 self.parts.append(p)
                 self.arm["holding"] = p
                 self.stats["picked"] += 1
@@ -260,6 +271,7 @@ class World:
             if sens["s2"]:
                 self._enter("SETTLE", "object already at camera")
             elif sens["s1"] and not sens["s3"] and now - o["s1_since"] >= float(cv.get("start_delay_s", 0.5)):
+                o["belt_factor"] = self.noise.belt_speed_factor()     # 1.0 unless belt_speed_jitter
                 self._enter("RUN_TO_CAMERA", "S1 detected, S3 clear")
         elif st == "RUN_TO_CAMERA":
             if sens["s2"]:
@@ -269,10 +281,11 @@ class World:
         elif st == "SETTLE":
             if in_state >= float(cv.get("settle_s", 0.4)):
                 self._enter("WAIT_RESULT", "settled at camera" + (", trigger sent" if cv.get("trigger_mode") == "tcp" else ""))
-                o["pending_result_at"] = now + float(cv.get("camera_time_s", 0.8)) if o["camera_online"] else None
+                o["pending_result_at"] = (now + float(cv.get("camera_time_s", 0.8)) + self.noise.camera_delay_s()
+                                          if o["camera_online"] else None)
         elif st == "WAIT_RESULT":
             if o["pending_result_at"] is None and o["camera_online"]:
-                o["pending_result_at"] = now + float(cv.get("camera_time_s", 0.8))
+                o["pending_result_at"] = now + float(cv.get("camera_time_s", 0.8)) + self.noise.camera_delay_s()
             if o["pending_result_at"] is not None and now >= o["pending_result_at"]:
                 o["pending_result_at"] = None
                 p = self.part_on_belt()
@@ -310,7 +323,7 @@ class World:
 
         o["motor"] = o["state"] in ("RUN_TO_CAMERA", "RUN_TO_EXIT")
         if o["motor"] and not o["jam"]:
-            step = float(cv.get("speed_mps", 0.15)) * self.speed * dt
+            step = float(cv.get("speed_mps", 0.15)) * self.speed * dt * o.get("belt_factor", 1.0)
             for p in self.parts:
                 if p.where != "belt":
                     continue
@@ -351,6 +364,12 @@ class World:
             self._tick_conveyor(now, dt)
             self._tick_battery(dt)
 
+    def arm_feedback_state(self) -> Dict[str, Any]:
+        """Copy of what the real-time feedback port reports, taken under the lock."""
+        with self.lock:
+            return {"mode": self.arm["mode"], "joints": list(self.arm["joints"]), "qd": list(self.arm["qd"]),
+                    "q_target": list(self.arm["q_target"]) if self.arm["q_target"] else None}
+
     # ------------------------------------------------------------------ snapshot for the GUI
     def snapshot(self) -> Dict[str, Any]:
         with self.lock:
@@ -361,7 +380,8 @@ class World:
                    "estop": bool(st.get("emergency")), "localization": st.get("confidence"),
                    "goal": list(sim.goal) if sim and sim.goal else None,
                    "blocked": bool(sim and sim.block_after_m is not None),
-                   "charging": getattr(self, "amr_charging", False)}
+                   "charging": getattr(self, "amr_charging", False),
+                   "arrival_offset": getattr(sim, "last_offset", None)}
             arm = {k: self.arm[k] for k in ("mode", "joints", "project", "action", "location", "phase", "alarms",
                                             "progress")}
             arm["holding"] = self.arm["holding"].id if self.arm["holding"] else None
@@ -377,7 +397,8 @@ class World:
             recent = [p for p in self.parts if p.where == "bin"][-12:]
             return {"ts": time.time(), "speed": self.speed, "amr": amr, "arm": arm, "conveyor": conveyor,
                     "parts": [p.view() for p in live], "recent": [p.view() for p in recent],
-                    "bins": self.bins, "sources": self.sources, "stats": stats, "camera": self.camera}
+                    "bins": self.bins, "sources": self.sources, "stats": stats, "camera": self.camera,
+                    "noise": self.noise.view()}
 
 
 def load_json(path: str) -> Dict[str, Any]:
