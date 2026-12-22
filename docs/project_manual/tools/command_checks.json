@@ -1,0 +1,278 @@
+{
+  "_comment": "Safe commands that verify the manual's command reference against the code. None of them talks to a robot, a PLC or a remote broker: only --help screens, offline file checks, offline unit tests and Docker Compose file validation. '{py}' is replaced by the Python interpreter given with --python (or the VERIFY_PYTHON environment variable). 'cwd' is relative to the repository checkout listed in manual_config.json.",
+  "checks": [
+    {
+      "id": "tsa-launch-help",
+      "repo": "TSA",
+      "cmd": "{py} launch.py --help"
+    },
+    {
+      "id": "tsa-launch-check-help",
+      "repo": "TSA",
+      "cmd": "{py} launch.py check --help"
+    },
+    {
+      "id": "tsa-launch-test-help",
+      "repo": "TSA",
+      "cmd": "{py} launch.py test --help"
+    },
+    {
+      "id": "tsa-launch-server-help",
+      "repo": "TSA",
+      "cmd": "{py} launch.py server --help"
+    },
+    {
+      "id": "tsa-launch-robot-help",
+      "repo": "TSA",
+      "cmd": "{py} launch.py robot --help"
+    },
+    {
+      "id": "tsa-launch-agents-help",
+      "repo": "TSA",
+      "cmd": "{py} launch.py agents --help"
+    },
+    {
+      "id": "tsa-launch-scanner-help",
+      "repo": "TSA",
+      "cmd": "{py} launch.py scanner --help"
+    },
+    {
+      "id": "tsa-robot-agent-help",
+      "repo": "TSA",
+      "cmd": "{py} robot_agent.py --help"
+    },
+    {
+      "id": "tsa-fleetctl-usage",
+      "repo": "TSA",
+      "cmd": "{py} tools/fleetctl.py",
+      "expect": 1,
+      "note": "prints its usage and exits 1 when no verb is given"
+    },
+    {
+      "id": "tsa-offline-demo-list",
+      "repo": "TSA",
+      "cmd": "{py} offline_demo.py --list"
+    },
+    {
+      "id": "tsa-offline-demo-run",
+      "repo": "TSA",
+      "cmd": "{py} offline_demo.py -q",
+      "timeout": 600
+    },
+    {
+      "id": "tsa-stations-list",
+      "repo": "TSA",
+      "cmd": "{py} tools/amr_stations.py list"
+    },
+    {
+      "id": "tsa-stations-check",
+      "repo": "TSA",
+      "cmd": "{py} tools/amr_stations.py check",
+      "expect": 1,
+      "note": "exits 1 while package_area, waste_area and rest_position have no pose (known blocker)"
+    },
+    {
+      "id": "tsa-dobot-console-help",
+      "repo": "TSA",
+      "cmd": "{py} tools/dobot_console.py --help"
+    },
+    {
+      "id": "tsa-onix-sim-help",
+      "repo": "TSA",
+      "cmd": "{py} tools/onix_simulator.py --help"
+    },
+    {
+      "id": "tsa-conveyor-sim-help",
+      "repo": "TSA",
+      "cmd": "{py} tools/conveyor_sim.py --help"
+    },
+    {
+      "id": "tsa-scanner-bridge-help",
+      "repo": "TSA",
+      "cmd": "{py} tools/scanner_bridge.py --help"
+    },
+    {
+      "id": "tsa-run-sim-fleet-help",
+      "repo": "TSA",
+      "cmd": "{py} tools/run_sim_fleet.py --help"
+    },
+    {
+      "id": "tsa-api-watch-help",
+      "repo": "TSA",
+      "cmd": "{py} tools/api_watch.py --help"
+    },
+    {
+      "id": "tsa-har-summary-help",
+      "repo": "TSA",
+      "cmd": "{py} tools/har_summary.py --help"
+    },
+    {
+      "id": "tsa-amr-tools-help",
+      "repo": "TSA",
+      "cmd": "{py} amr_tools/amr_agent.py --help"
+    },
+    {
+      "id": "sim-twin-help",
+      "repo": "TSA",
+      "cmd": "{py} -m simulation.twin.engine --help"
+    },
+    {
+      "id": "sim-gui-help",
+      "repo": "TSA",
+      "cmd": "{py} -m simulation.gui.server --help"
+    },
+    {
+      "id": "sim-recorder-help",
+      "repo": "TSA",
+      "cmd": "{py} -m simulation.recorder.recorder --help"
+    },
+    {
+      "id": "sim-report-help",
+      "repo": "TSA",
+      "cmd": "{py} -m simulation.tools.report --help"
+    },
+    {
+      "id": "sim-scenarios-list",
+      "repo": "TSA",
+      "cmd": "{py} -m simulation.tools.scenarios --list"
+    },
+    {
+      "id": "sim-smoke-help",
+      "repo": "TSA",
+      "cmd": "{py} -m simulation.tools.smoke_test --help"
+    },
+    {
+      "id": "sim-healthcheck-help",
+      "repo": "TSA",
+      "cmd": "{py} -m simulation.tools.healthcheck --help"
+    },
+    {
+      "id": "sim-mock-llm-help",
+      "repo": "TSA",
+      "cmd": "{py} -m simulation.tools.mock_ollama --help"
+    },
+    {
+      "id": "sim-compose-services",
+      "repo": "TSA",
+      "cwd": "simulation",
+      "cmd": "docker compose --profile planner --profile mock-llm --profile llm --profile central --profile test config --services"
+    },
+    {
+      "id": "sim-compose-default",
+      "repo": "TSA",
+      "cwd": "simulation",
+      "cmd": "docker compose config --services"
+    },
+    {
+      "id": "sim-compose-mirror",
+      "repo": "TSA",
+      "cwd": "simulation",
+      "cmd": "MQTT_BROKER_HOST=192.0.2.1 docker compose -f docker-compose.mirror.yml config --services",
+      "note": "MQTT_BROKER_HOST is required by the mirror file (it refuses to start without it); 192.0.2.1 is a documentation address used only to validate the file"
+    },
+    {
+      "id": "tsa-pytest-offline",
+      "repo": "TSA",
+      "cmd": "{py} -m pytest -q -p no:cacheprovider tests/test_validation.py tests/test_scheduler.py tests/test_modes.py tests/test_locations.py tests/test_stations.py",
+      "timeout": 600
+    },
+    {
+      "id": "cra-pytest",
+      "repo": "CRA",
+      "cmd": "{py} -m pytest -q -p no:cacheprovider",
+      "timeout": 600
+    },
+    {
+      "id": "cra-train-help",
+      "repo": "CRA",
+      "cmd": "{py} train.py --help"
+    },
+    {
+      "id": "amr-agent-help",
+      "repo": "AMR",
+      "cmd": "{py} amr_agent.py --help"
+    },
+    {
+      "id": "amr-scheduler-link-test",
+      "repo": "AMR",
+      "cmd": "{py} -m unittest -q test_scheduler_link",
+      "timeout": 600
+    },
+    {
+      "id": "conv-fake-camera-help",
+      "repo": "CONV",
+      "cmd": "{py} python/fake_camera.py --help"
+    },
+    {
+      "id": "conv-tcp-client-help",
+      "repo": "CONV",
+      "cmd": "{py} python/tcp_test_client.py --help"
+    },
+    {
+      "id": "conv-tcp-server-help",
+      "repo": "CONV",
+      "cmd": "{py} python/tcp_test_server.py --help"
+    },
+    {
+      "id": "manip-pick-runner-help",
+      "repo": "MANIP",
+      "cmd": "{py} pick_runner.py --help"
+    },
+    {
+      "id": "manip-test-pick-runner",
+      "repo": "MANIP",
+      "cmd": "{py} test_pick_runner.py",
+      "timeout": 600,
+      "note": "the repository runs its tests as scripts (README L44-50); test_real_broker needs --broker HOST and is not run"
+    },
+    {
+      "id": "manip-test-manipulator",
+      "repo": "MANIP",
+      "cmd": "{py} test_manipulator.py",
+      "timeout": 600
+    },
+    {
+      "id": "manip-test-ik-random",
+      "repo": "MANIP",
+      "cmd": "{py} test_ik_random.py",
+      "timeout": 600
+    },
+    {
+      "id": "manip-test-vision-mqtt",
+      "repo": "MANIP",
+      "cmd": "{py} test_vision_mqtt.py",
+      "timeout": 600
+    },
+    {
+      "id": "manip-pick-runner-demo",
+      "repo": "MANIP",
+      "cmd": "{py} pick_runner.py --dry-run --fake-vision demo",
+      "timeout": 600
+    },
+    {
+      "id": "vla-help",
+      "repo": "VLA",
+      "cmd": "{py} -m nova2_vla --help"
+    },
+    {
+      "id": "vla-dry-run-pick",
+      "repo": "VLA",
+      "cmd": "{py} -m nova2_vla --dry-run run \"pick the object 'red_block' place the 'bin_A'\"",
+      "timeout": 600
+    },
+    {
+      "id": "vla-dry-run-list",
+      "repo": "VLA",
+      "cmd": "{py} -m nova2_vla --dry-run list",
+      "timeout": 300,
+      "note": "expected to exit 2 until robot.table_z_m is measured (cell.yaml table_z_m: null)",
+      "expect": 2
+    },
+    {
+      "id": "vla-pytest",
+      "repo": "VLA",
+      "cmd": "{py} -m pytest -q -p no:cacheprovider tests",
+      "timeout": 600
+    }
+  ]
+}

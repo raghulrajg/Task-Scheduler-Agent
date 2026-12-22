@@ -1,0 +1,9 @@
+# Built by tools/build_manual.py from the Markdown sources; not kept in git.
+output/*.html
+output/*.pdf
+output/*.zip
+# Local tool caches (npm install mermaid@11, Python).
+node_modules/
+package.json
+package-lock.json
+__pycache__/
