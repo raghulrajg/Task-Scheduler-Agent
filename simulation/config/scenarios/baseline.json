@@ -1,0 +1,6 @@
+{
+  "description": "Two jobs, no faults: every job completes without a retry and every part reaches the right bin.",
+  "jobs": 2,
+  "expect": {"jobs.completed": 2, "jobs.failed": 0, "retries.total": 0, "twin.delivered": 2},
+  "timeout_s": 360
+}

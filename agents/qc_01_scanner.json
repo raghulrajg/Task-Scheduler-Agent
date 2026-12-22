@@ -1,0 +1,15 @@
+{
+  "_comment": "QC station qc_01 over MQTT only. This agent publishes inspection requests on qc/qc_01/request and waits for the verdict on qc/qc_01/result. The scanner PC runs tools/scanner_bridge.py (or the camera publishes the same messages itself). Run this agent on the central server: python3 launch.py agents agents/qc_01_scanner.json",
+  "robot_id": "qc_01",
+  "subsystem": "scanner",
+  "heartbeat_s": 5,
+  "driver": {
+    "type": "mqtt_inspection",
+    "station": "qc_01",
+    "timeout_s": 30,
+    "health_timeout_s": 20,
+    "pass_field": "pass",
+    "pass_values": [true, "OK", "PASS"],
+    "fail_values": [false, "NG", "FAIL"]
+  }
+}

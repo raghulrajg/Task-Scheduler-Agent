@@ -1,0 +1,33 @@
+{
+  "_comment": "DIGITAL TWIN: same as agents/robot_01_amr.json, but the ONIX API is the twin's emulated robot (service 'twin') and stations come from the twin's stations.json.",
+  "robot_id": "robot_01",
+  "subsystem": "amr",
+  "heartbeat_s": 5,
+  "interlock_with": [
+    "arm"
+  ],
+  "require_travel_pose": [
+    "arm"
+  ],
+  "driver": {
+    "type": "onix",
+    "host": "${TWIN_HOST}",
+    "stations_file": "${TWIN_STATIONS_FILE}",
+    "nav_mode": "point",
+    "xy_tolerance_m": 0.1,
+    "yaw_tolerance_deg": 5,
+    "settle_s": 1.5,
+    "stationary_linear": 0.02,
+    "stationary_angular": 0.02,
+    "start_timeout_s": 15,
+    "stall_timeout_s": 30,
+    "mission_timeout_s": 280,
+    "max_comm_loss_s": 15,
+    "min_localization": 70,
+    "ports": {
+      "rest": 3000,
+      "control": 4000,
+      "status": 7000
+    }
+  }
+}

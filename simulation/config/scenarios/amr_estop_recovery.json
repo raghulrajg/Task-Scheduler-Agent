@@ -1,0 +1,12 @@
+{
+  "description": "The AMR's e-stop is pressed 2 s into its first mission and released 8 s later. The mission fails and the robot is held in error: the release alone restarts nothing (resetting an e-stop must not restart a machine). Only after the operator resets the robot does the job continue and complete, with the part in the right bin.",
+  "jobs": 1,
+  "faults": [
+    {"when": {"event": "subtask_dispatched", "action": "navigate", "nth": 1, "delay_s": 2.0}, "twin": {"cmd": "amr_estop", "on": true}},
+    {"when": {"event": "subtask_dispatched", "action": "navigate", "nth": 1, "delay_s": 10.0}, "twin": {"cmd": "amr_estop", "on": false}},
+    {"when": {"event": "subtask_dispatched", "action": "navigate", "nth": 1, "delay_s": 25.0}, "scheduler": {"cmd": "reset_robot", "robot_id": "robot_01"}}
+  ],
+  "quiet": [{"after_fault": 1, "before_fault": 2, "event": "subtask_dispatched"}],
+  "expect": {"jobs.completed": 1, "jobs.failed": 0, "steps.navigate.failed": ">=1", "twin.delivered": 1},
+  "timeout_s": 360
+}

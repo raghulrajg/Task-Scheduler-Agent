@@ -1,0 +1,46 @@
+{
+  "_comment": "DIGITAL TWIN: same as agents/robot_01_arm.json, but the Dobot dashboard port is the twin's emulated Nova 2 controller (service 'twin'). The twin runs the same DobotStudio Pro project names, and moves the part in the twin world when a project runs.",
+  "robot_id": "robot_01",
+  "subsystem": "arm",
+  "heartbeat_s": 5,
+  "interlock_with": [
+    "amr"
+  ],
+  "require_base_at_zone": "amr",
+  "driver": {
+    "type": "dobot",
+    "host": "${TWIN_HOST}",
+    "port": 29999,
+    "protocol": "v4",
+    "projects": {
+      "pick": {
+        "manufacturing_1": "pick_manufacturing_1",
+        "quality_station": "pick_conveyor_exit"
+      },
+      "place": {
+        "quality_station": "place_conveyor_entry",
+        "package_area": "place_package_area",
+        "waste_area": "place_waste_area"
+      }
+    },
+    "result": {
+      "kind": "output_int",
+      "address": 0
+    },
+    "request_control": true,
+    "auto_enable": false,
+    "enable_args": "",
+    "travel_joints": [
+      0,
+      -30,
+      120,
+      0,
+      90,
+      0
+    ],
+    "travel_tolerance_deg": 2.0,
+    "project_timeout_s": 110,
+    "poll_interval_s": 0.25,
+    "request_timeout_s": 5
+  }
+}

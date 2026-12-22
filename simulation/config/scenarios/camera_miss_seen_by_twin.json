@@ -1,0 +1,8 @@
+{
+  "description": "Every part is truly defective and the camera passes them all (miss rate 100 %). The cell completes the job believing the part is good; only the twin's ground truth flags the misroute. This is the error class a real cell cannot see, which is why the twin checks it.",
+  "setup": [{"cmd": "camera_rates", "defect_rate": 1.0, "miss_rate": 1.0}],
+  "jobs": 1,
+  "invariants": ["no_unchecked_pass"],
+  "expect": {"jobs.completed": 1, "qc.passed": 1, "twin.delivered": 1, "twin.misrouted": 1},
+  "timeout_s": 300
+}

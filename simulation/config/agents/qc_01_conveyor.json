@@ -1,0 +1,25 @@
+{
+  "_comment": "DIGITAL TWIN: same as agents/qc_01_conveyor.json. The twin's emulated Opta publishes the verdicts on the (namespaced) result topic, exactly like the real Opta.",
+  "robot_id": "qc_01",
+  "subsystem": "scanner",
+  "heartbeat_s": 5,
+  "driver": {
+    "type": "conveyor_inspection",
+    "station": "qc_01",
+    "result_topic": "autonomous/product/Transformation",
+    "namespaced": true,
+    "verdict_field": "result",
+    "pass_values": [
+      "OK"
+    ],
+    "fail_values": [
+      "NG"
+    ],
+    "invalid_is_fail": true,
+    "timeout_s": 60,
+    "exit_travel_s": 8,
+    "lookback_s": 30,
+    "clock_skew_s": 2,
+    "announce": true
+  }
+}
