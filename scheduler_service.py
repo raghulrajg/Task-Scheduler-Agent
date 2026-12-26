@@ -88,7 +88,9 @@ def main():
     def on_command(cmd):
         result = holder["scheduler"].handle_command(cmd)
         if "snapshot" in result:
-            mqtt_client.publish_fleet_status(result.pop("snapshot"))
+            snap = result.pop("snapshot")
+            snap["scheduler"] = "running"     # same shape as the periodic status; GUI/healthcheck read this field
+            mqtt_client.publish_fleet_status(snap)
         mqtt_client.publish_event({"event": "command_result", "ts": time.time(),
                                    "command": cmd, **result})
 

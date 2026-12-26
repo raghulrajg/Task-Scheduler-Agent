@@ -200,6 +200,9 @@ class RobotAgent:
         if not isinstance(sid, str) or not isinstance(action, str):
             logger.error("Task without subtask_id/action: %r", task)
             return
+        if not isinstance(attempt, int) or isinstance(attempt, bool):
+            logger.error("Task with a non-integer attempt (not executed): %r", task)
+            return
         key = (sid, attempt)
         base = {"subtask_id": sid, "attempt": attempt}
 

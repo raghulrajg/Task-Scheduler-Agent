@@ -100,3 +100,14 @@ def beat(reg, clock, overrides=None):
             payload = {"online": True, "ready": True, "battery": 90.0}
             payload.update((overrides or {}).get((r.id, topic), {}))
             reg.update_health(r.id, topic, payload, now=clock())
+
+
+BROKER_FIXTURES = {"broker", "own_broker", "stack"}
+
+
+def pytest_collection_modifyitems(config, items):
+    """Mark every test that talks to a real broker, so unit and integration results can be
+    reported separately: pytest -m "not mqtt_integration" / pytest -m mqtt_integration."""
+    for item in items:
+        if BROKER_FIXTURES & set(getattr(item, "fixturenames", ())):
+            item.add_marker(pytest.mark.mqtt_integration)
