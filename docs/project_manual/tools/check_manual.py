@@ -347,8 +347,13 @@ def repo_text_files(repo: dict) -> list[tuple[str, str, str]]:
             continue
         for p in git(repo, "diff", "--name-only", head, ref).stdout.decode().splitlines():
             wanted.append((ref, p))
+    # A copy of this manual committed in the repository (on any branch) is the manual itself, not
+    # project source: its own settings (secret_name_pattern, …) would otherwise be reported as found.
+    paths = {p for _, p in wanted}
+    copies = tuple(p.removesuffix("tools/check_manual.py") for p in paths
+                   if p.endswith("/tools/check_manual.py") and p.removesuffix("check_manual.py") + "manual_config.json" in paths)
     for ref, p in wanted:
-        if (ref, p) in seen or any(part in CFG["skip_dirs"] for part in p.split("/")):
+        if (ref, p) in seen or any(part in CFG["skip_dirs"] for part in p.split("/")) or p.startswith(copies):
             continue
         seen.add((ref, p))
         if re.search(r"\.(png|jpe?g|gif|ico|pdf|zip|stl|dae|pt|pth|bin|onnx|db|whl|ttf|woff2?)$", p, re.I):

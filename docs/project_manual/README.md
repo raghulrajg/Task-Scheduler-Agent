@@ -50,14 +50,16 @@ The other remote branches. **+ahead** counts commits that are on the branch but 
 | Repository | Remote branch | Last commit | Date | Ahead / behind the documented commit |
 |---|---|---|---|---|
 | Task-Scheduler-Agent | `claude/multi-product-switch-v1citz` | `5a90a40` | 2026-10-13 | +3 / −6 |
+| Task-Scheduler-Agent | `claude/system-manual` | `65abeba` | 2026-12-22 | +1 / −0 |
 | Task-Scheduler-Agent | `claude/task-scheduler-deploy-prep-3do74y` | `a641745` | 2026-10-13 | +0 / −7 |
-| Task-Scheduler-Agent | `main` | `62001a1` | 2026-09-15 | +0 / −14 |
+| Task-Scheduler-Agent | `main` | `a8ce4e4` | 2026-12-22 | +1 / −0 |
 | Task-Scheduler-Agent | `master` | `8fc7d0d` | 2026-10-13 | +0 / −6 |
 | Task-Scheduler-Agent | `simulation` | `2363663` | 2026-12-03 | +0 / −5 |
 | central-reasoning-agent | `claude/project-thread-3cz9ue` | `debc233` | 2026-11-09 | +2 / −0 |
 | conveyor_agent | `claude/multi-product-switch-v1citz` | `b2e8d7c` | 2026-10-13 | +3 / −0 |
 | manipulator-agent | `digital-twin` | `0f15231` | 2026-10-30 | +10 / −0 |
-| dobot-nova2-vla-control | `claude/zen-lovelace-kv37dm` | `5e37760` | 2026-12-02 | +0 / −2 |
+| dobot-nova2-vla-control | `claude/zen-lovelace-kv37dm` | `2af8de7` | 2026-12-20 | +0 / −1 |
+| robot_scheduler | `claude/multi-product-switch-v1citz` | `0ff3caa` | 2026-10-13 | +2 / −0 |
 <!-- END GENERATED -->
 
 ## Contents
@@ -71,7 +73,7 @@ The other remote branches. **+ahead** counts commits that are on the branch but 
 | 05 Simulation | [Architecture](05_Simulation_Manual/Simulation_Architecture.md) · [Execution](05_Simulation_Manual/Simulation_Execution.md) · [Configuration](05_Simulation_Manual/Simulation_Configuration.md) |
 | 06 Hardware integration | [Hardware architecture](06_Hardware_Integration/Hardware_Architecture.md) · [Communication interfaces](06_Hardware_Integration/Communication_Interfaces.md) · [Physical device integration](06_Hardware_Integration/Physical_Device_Integration.md) |
 | 07 Command reference | [Conventions](07_Command_Reference/Command_Conventions.md) · [Ubuntu](07_Command_Reference/Ubuntu_Commands.md) · [Windows](07_Command_Reference/Windows_Commands.md) · [Docker](07_Command_Reference/Docker_Commands.md) · [Agents](07_Command_Reference/Agent_Commands.md) · [Debugging](07_Command_Reference/Debugging_Commands.md) |
-| 08 Docker deployment | [Docker architecture](08_Docker_Deployment/Docker_Architecture.md) · [Ubuntu](08_Docker_Deployment/Ubuntu_Deployment.md) · [Windows](08_Docker_Deployment/Windows_Deployment.md) |
+| 08 Docker deployment | [Docker architecture](08_Docker_Deployment/Docker_Architecture.md) · [Ubuntu](08_Docker_Deployment/Ubuntu_Deployment.md) · [Windows](08_Docker_Deployment/Windows_Deployment.md) · [GitHub Actions CI/CD](08_Docker_Deployment/GITHUB_ACTIONS_CI_CD.md) |
 | 09 Graphical manual | [System diagrams](09_Graphical_Manual/System_Diagrams.md) · [Workflow diagrams](09_Graphical_Manual/Workflow_Diagrams.md) · [Sequence diagrams](09_Graphical_Manual/Sequence_Diagrams.md) · [State machines](09_Graphical_Manual/State_Machine_Diagrams.md) · [GUI operation manual](09_Graphical_Manual/GUI_Operation_Manual.md) |
 | 10 Troubleshooting | [Common errors](10_Troubleshooting/Common_Errors.md) · [Agents](10_Troubleshooting/Agent_Troubleshooting.md) · [Docker](10_Troubleshooting/Docker_Troubleshooting.md) · [Hardware](10_Troubleshooting/Hardware_Troubleshooting.md) |
 | 11 Developer reference | [Guidelines](11_Developer_Reference/Development_Guidelines.md) · [Testing](11_Developer_Reference/Testing_Procedures.md) · [Maintenance](11_Developer_Reference/Maintenance_Guide.md) · [Future development](11_Developer_Reference/Future_Development.md) |

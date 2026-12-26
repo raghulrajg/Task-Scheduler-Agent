@@ -853,8 +853,8 @@ def main(argv: list[str] | None = None) -> int:
             if not args.check:
                 md.write_text(new, encoding="utf-8")
 
-    if not args.check:
-        write_symbols(cfg, modules, HERE / "symbols.json")
+    if not args.check:  # next to the configuration used, so a run with another --config leaves this one alone
+        write_symbols(cfg, modules, cfg["_dir"] / "symbols.json")
 
     n_cls = sum(1 for m in modules for s in m.syms if s.kind == "class")
     n_meth = sum(1 for m in modules for s in m.syms if s.kind == "method")
