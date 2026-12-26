@@ -131,6 +131,16 @@
     <div class="table-wrap"><table id="links"><thead><tr><th>Link</th><th>Endpoint</th><th>State</th><th>Age</th><th>Detail</th></tr></thead><tbody></tbody></table></div>
   </section>
 
+  <!-- ============ MQTT traffic ============ -->
+  <section class="card mqtt">
+    <div class="card-head"><h2>MQTT traffic <span class="hint">what the GUI's own MQTT client sees: per topic, contract checks, reconnects, heartbeat delay, broker statistics</span></h2><span class="hint" id="mqttAge"></span></div>
+    <div class="small" id="mqttClient"></div>
+    <div class="flow" id="mqttFlow"></div>
+    <div class="table-wrap"><table id="mqtt"><thead><tr><th>Topic</th><th>Messages</th><th>Last 60 s</th><th>Retained</th><th>Last</th><th>Invalid</th><th>Last problem</th></tr></thead><tbody></tbody></table></div>
+    <div class="small" id="mqttDelay"></div>
+    <div class="small" id="mqttBroker"></div>
+  </section>
+
   <!-- ============ log ============ -->
   <section class="card log">
     <div class="card-head"><h2>Event log</h2>

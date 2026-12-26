@@ -406,6 +406,49 @@ function renderLinks(p) {
   $("#linksAge").textContent = p && p.ts ? `judged by the GUI server · ${fmtT(p.ts)}` : "";
 }
 
+// ------------------------------------------------------------------ MQTT traffic (from the GUI server, every 2 s)
+// The main message path, drawn from what was actually seen: a step is green with traffic in the
+// last 60 s, grey without. No traffic means "not seen", never "broken".
+const MQTT_FLOW = [
+  ["hmi/user_prompt", "prompt"], ["scheduler/instructions", "instruction"], ["robots/+/+/task", "task"],
+  ["robots/+/+/status", "result"], ["scheduler/events", "events"], ["robots/+/+/state", "heartbeats"],
+];
+function renderMqtt(p) {
+  if (!p) return;
+  const c = p.client || {};
+  const since = c.connected_for_s != null ? `connected for ${Math.round(c.connected_for_s)} s` : "DISCONNECTED";
+  const last = c.last_disconnect ? ` · last disconnect ${fmtT(c.last_disconnect.ts)} (${c.last_disconnect.reason})` : "";
+  $("#mqttClient").textContent = `GUI client: ${since} · reconnects ${c.reconnects || 0}${last}`;
+  const byTopic = {}; for (const r of p.topics || []) byTopic[r.topic] = r;
+  const flow = $("#mqttFlow"); flow.innerHTML = "";
+  MQTT_FLOW.forEach(([topic, label], i) => {
+    const r = byTopic[topic], live = r && r.per_min > 0, bad = r && r.invalid > 0;
+    const chip = h("span", "pill " + (bad ? "warn" : live ? "good" : ""), label);
+    chip.title = `${topic}: ${r ? `${r.per_min} in the last 60 s, ${r.messages} in total, ${r.invalid} invalid` : "not seen yet"}`;
+    if (i) flow.append(h("span", "arrow", "→"));
+    flow.append(chip);
+  });
+  const tb = $("#mqtt tbody"); tb.innerHTML = "";
+  for (const r of p.topics || []) {
+    const tr = h("tr"), inv = h("td", "mono small");
+    inv.appendChild(r.invalid ? h("span", "pill bad", String(r.invalid)) : document.createTextNode("0"));
+    tr.append(h("td", "mono small", r.topic), h("td", "mono small", String(r.messages)), h("td", "mono small", String(r.per_min)),
+      h("td", "mono small", String(r.retained)), h("td", "mono small", r.last_age_s != null ? `${r.last_age_s.toFixed(1)} s ago` : "—"),
+      inv, h("td", "small", r.last_problem || ""));
+    tb.appendChild(tr);
+  }
+  const d = Object.entries(p.heartbeat_delay || {}).map(([a, v]) => `${a} ${v.p50_ms} ms (max ${v.max_ms})`);
+  $("#mqttDelay").textContent = d.length ? `Heartbeat delay, agent "ts" to GUI (includes any clock offset between the machines): ${d.join(" · ")}` : "";
+  const b = p.broker || {}, keys = Object.keys(b);
+  $("#mqttBroker").textContent = keys.length
+    ? `Broker ($SYS, ${p.broker_age_s != null ? `${p.broker_age_s.toFixed(0)} s old` : ""}): ` +
+      [["version", ""], ["uptime", ""], ["clients_connected", " clients"], ["messages_received", " msgs in"],
+       ["messages_sent", " msgs out"], ["load_received_1min", " msgs/min in"], ["retained_messages", " retained"]]
+        .filter(([k]) => b[k] != null).map(([k, u]) => `${b[k]}${u}`).join(" · ")
+    : "Broker statistics: not published by this broker ($SYS) or not readable for this client";
+  $("#mqttAge").textContent = p.ts ? `seen by the GUI server · ${fmtT(p.ts)}` : "";
+}
+
 // ------------------------------------------------------------------ log
 function addLog(cat, src, msg, level = "", ts = null) {
   const li = h("li", level); li.dataset.cat = cat;
@@ -425,6 +468,7 @@ function schedEventText(e) {
 function onMsg(m) {
   const t = m.t, p = m.p;
   if (t === "_gui/links") { renderLinks(p); return; }
+  if (t === "_gui/mqtt") { renderMqtt(p); return; }
   if (t === "_gui/broker") { const b = $("#brokerBadge"); b.textContent = p.connected ? `broker ${st.cfg ? st.cfg.broker : ""}` : "broker DISCONNECTED"; b.className = "badge " + (p.connected ? "ok" : "bad"); return; }
   if (t === "twin/state") { st.twin = p; st.twinTs = Date.now(); syncControls(); return; }
   if (t === "twin/info") return;

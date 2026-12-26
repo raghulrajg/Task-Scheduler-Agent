@@ -54,6 +54,8 @@ os.environ.setdefault("RUN_MODE", "test" if GUI_MODE == "twin" else "real")
 
 import config  # noqa: E402
 from mqtt_common import connected_ok, guarded, make_client, start  # noqa: E402
+from mqtt_contracts import topic_matches  # noqa: E402
+from simulation.gui.mqtt_stats import MqttStats  # noqa: E402
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("gui")
@@ -99,7 +101,14 @@ class Hub:
             (p + result_topic, 0), (p + "qc/+/request", 0),
             # Central Reasoning Agent (when it runs instead of the scheduler)
             (p + "cra/reports", 0), (p + "cra/alerts", 0), (p + "cra/decisions", 0),
+            # the broker's own statistics, if it publishes them (MQTT panel); never shown in the log
+            ("$SYS/broker/#", 0),
         ]
+        # counted for the MQTT panel only (never logged or sent to browsers), so the panel sees
+        # the whole job path: instruction -> task -> result
+        self.stats_only = [p + config.INSTRUCTION_TOPIC, p + "robots/+/+/task"]
+        self.subs += [(t, 0) for t in self.stats_only]
+        self.stats = MqttStats()
         self.client = make_client(f"fleet_gui_{uuid.uuid4().hex[:6]}", clean_session=True)
         self.client.on_connect = guarded(self._on_connect)
         self.client.on_disconnect = guarded(self._on_disconnect)
@@ -110,16 +119,24 @@ class Hub:
 
     def _on_connect(self, c, u, flags, rc, props):
         self.connected = connected_ok(rc)
+        self.stats.on_connect(self.connected)
         if self.connected:
             c.subscribe(self.subs)
         self.broadcast({"t": "_gui/broker", "p": {"connected": self.connected, "rc": str(rc)}})
 
     def _on_disconnect(self, c, u, flags, rc, props):
         self.connected = False
+        self.stats.on_disconnect(str(rc))
         self.broadcast({"t": "_gui/broker", "p": {"connected": False, "rc": str(rc)}})
 
     def _on_message(self, c, u, msg):
+        if msg.topic.startswith("$SYS/"):
+            self.stats.on_sys(msg.topic, msg.payload)
+            return
         topic = msg.topic[len(self.prefix):] if msg.topic.startswith(self.prefix) else msg.topic
+        self.stats.on_message(topic, msg.payload, bool(msg.retain))
+        if any(topic_matches(f, msg.topic) for f in self.stats_only):
+            return
         try:
             payload = json.loads(msg.payload.decode("utf-8")) if msg.payload else None
         except (ValueError, UnicodeDecodeError):
@@ -272,9 +289,12 @@ def links_loop(stop: threading.Event) -> None:
         rows = build_links(latest, HUB.connected, f"{config.MQTT_BROKER_HOST}:{config.MQTT_BROKER_PORT}", LLM,
                            time.time(), stale_s, GUI_MODE)
         item = {"t": "_gui/links", "p": {"ts": now, "rows": rows}, "ts": now, "retained": False}
+        mqtt_item = {"t": "_gui/mqtt", "p": HUB.stats.snapshot(), "ts": now, "retained": False}
         with HUB.lock:
             HUB.latest["_gui/links"] = item
+            HUB.latest["_gui/mqtt"] = mqtt_item
         HUB.broadcast(item)
+        HUB.broadcast(mqtt_item)
 
 
 def gui_config() -> Dict[str, Any]:
