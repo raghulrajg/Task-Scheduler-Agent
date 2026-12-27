@@ -1,0 +1,112 @@
+name: CI
+
+# Static checks, unit tests and MQTT integration tests on a fresh runner:
+# no hardware, no .env, no access to the plant. The MQTT integration tests
+# start their own mosquitto brokers (tests/mqtt_fixtures.py).
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  RUFF_VERSION: "0.16.9"       # pinned: a new ruff release must not change the result on its own
+
+jobs:
+  static:
+    name: static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install ruff
+        run: python -m pip install "ruff==${RUFF_VERSION}"
+      - name: Syntax errors and undefined names (ruff E9, F63, F7, F82)
+        run: ruff check --output-format=github --select E9,F63,F7,F82 .
+      - name: Every module compiles
+        run: python -m compileall -q -x '(^|/)\.git/' .
+      - name: JSON configuration files parse
+        run: |
+          python - <<'PY'
+          import json, pathlib, sys
+          files = [p for p in sorted(pathlib.Path(".").rglob("*.json")) if ".git" not in p.parts]
+          bad = 0
+          for p in files:
+              try:
+                  json.loads(p.read_text(encoding="utf-8"))
+              except ValueError as e:
+                  print(f"::error file={p}::{e}")
+                  bad += 1
+          print(f"{len(files)} JSON files, {bad} invalid")
+          sys.exit(1 if bad else 0)
+          PY
+      - name: Compose files are valid
+        working-directory: simulation
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet
+          MQTT_BROKER_HOST=broker.invalid docker compose -f docker-compose.mirror.yml config --quiet
+
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    needs: static
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    # Windows has not run yet when this workflow was written: its result is shown but does not
+    # block until it has passed once on GitHub (then set experimental: false).
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.9", broker: true, experimental: false }    # README: Python 3.9 or newer
+          - { os: ubuntu-latest, python: "3.12", broker: true, experimental: false }   # the Docker image's version
+          - { os: windows-latest, python: "3.12", broker: false, experimental: true }
+    env:
+      # with mosquitto installed, a missing broker must fail the integration tests, not skip them
+      REQUIRE_MQTT_BROKER: ${{ matrix.broker && '1' || '' }}
+      MQTT_MEASUREMENTS_FILE: reports/mqtt-measurements.jsonl
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install mosquitto (the integration tests start their own brokers)
+        if: matrix.broker
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mosquitto
+          sudo systemctl disable --now mosquitto
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Every service module imports
+        shell: bash
+        run: |
+          mkdir -p reports
+          for f in *.py; do python -c "import ${f%.py}" || exit 1; done
+      - name: Unit tests
+        run: python -m pytest -q -rs -m "not mqtt_integration" --junitxml=reports/unit.xml
+      - name: MQTT integration tests (real broker)
+        if: matrix.broker
+        run: python -m pytest -q -rs -m mqtt_integration --junitxml=reports/integration.xml
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tests-${{ matrix.os }}-py${{ matrix.python }}
+          path: reports/
+          if-no-files-found: ignore

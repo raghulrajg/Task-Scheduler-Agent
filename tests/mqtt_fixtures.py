@@ -56,6 +56,8 @@ def broker(monkeypatch):
         clear_retained(b, prefix)
         return
     if not MOSQUITTO:
+        if os.environ.get("REQUIRE_MQTT_BROKER"):     # CI: a missing broker must fail, not skip
+            pytest.fail("REQUIRE_MQTT_BROKER is set but there is no mosquitto and no TEST_MQTT_HOST")
         pytest.skip("no test broker: set TEST_MQTT_HOST/PORT/USERNAME/PASSWORD (e.g. your EMQX)")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
