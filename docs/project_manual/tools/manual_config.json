@@ -1,0 +1,18 @@
+{
+  "_comment": "Configuration for the manual generators. Paths are where the repositories are checked out on the machine that builds the manual. 'slug' is the GitHub owner/name used for permalinks. The commit is read from the checkout at generation time and printed in the generated files.",
+  "repos": [
+    {"key": "TSA",   "name": "Task-Scheduler-Agent",    "path": "/home/user/raghulrajg/task-scheduler-agent", "slug": "raghulrajg/Task-Scheduler-Agent"},
+    {"key": "CRA",   "name": "central-reasoning-agent", "path": "/home/user/central-reasoning-agent",          "slug": "raghulrajg/central-reasoning-agent"},
+    {"key": "CONV",  "name": "conveyor_agent",          "path": "/home/user/raghulrajg/conveyor_agent",       "slug": "raghulrajg/conveyor_agent"},
+    {"key": "AMR",   "name": "amr-agent",               "path": "/home/user/raghulrajg/amr-agent",            "slug": "raghulrajg/amr-agent"},
+    {"key": "MANIP", "name": "manipulator-agent",       "path": "/home/user/raghulrajg/manipulator-agent",    "slug": "raghulrajg/manipulator-agent"},
+    {"key": "VLA",   "name": "dobot-nova2-vla-control", "path": "/home/user/dobot-nova2-vla-control",         "slug": "raghulrajg/dobot-nova2-vla-control"},
+    {"key": "APP",   "name": "robot_scheduler",         "path": "/home/user/raghulrajg/robot_scheduler",      "slug": "raghulrajg/robot_scheduler"}
+  ],
+  "skip_dirs": ["third_party", "node_modules", "__pycache__", ".git", "android", "ios", "linux", "macos", "windows", "web", "build", ".dart_tool"],
+  "source_globs": ["*.py", "*.ino", "*.dart", "*.js"],
+  "secret_name_pattern": "PASS|SECRET|TOKEN|KEY|PWD|CRED|SSID",
+  "manual_root": "..",
+  "function_reference_dir": "04_Source_Code_Reference/Function_Reference",
+  "module_meta": "module_meta.json"
+}
